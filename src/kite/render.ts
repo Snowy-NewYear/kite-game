@@ -110,7 +110,7 @@ function skyAt(m: number): { top: RGB; bottom: RGB } {
 /**
  * 마을 뒷산 그림(sky_top)에서 그림에 붙어 있는 하늘을 투명하게 오려 낸다.
  * 세로줄마다 위에서부터 '산(눈 덮인 봉우리·해)' 픽셀이 6개 이상 이어지는 곳까지를 하늘로 보고 지운다.
- * 하늘 위에 뿌려진 해 둘레의 노란 반짝임 점은 남긴다. → 우리 하늘(높이마다 색이 바뀜) 위에 산만 자연스럽게 얹힌다.
+ * 산 뒤의 해(노랑·주황 원)와 그 둘레 반짝임 점도 하늘과 함께 지운다. → 우리 하늘(높이마다 색이 바뀜) 위에 산만 얹힌다.
  */
 function cutRidgeSky(img: HTMLImageElement): HTMLCanvasElement {
   const c = document.createElement('canvas');
@@ -122,20 +122,47 @@ function cutRidgeSky(img: HTMLImageElement): HTMLCanvasElement {
   const d = data.data;
   const at = (x: number, y: number) => (y * c.width + x) * 4;
   const isSky = (i: number) => d[i + 2] - d[i] >= 25 && d[i] < 185 && d[i + 1] >= 125;
-  const isGlow = (i: number) => d[i] > 240 && d[i + 2] < 215;
+  // 해와 해빛 빗금: (255,222,160) (255,200,130) (250,186,116) 노랑·주황, (255,238,200) (255,214,196) 옅은 해빛
+  const isSun = (i: number) => d[i] >= 245 && d[i + 1] >= 170 && d[i + 2] <= 205;
+  const tops: number[] = [];
   for (let x = 0; x < c.width; x++) {
     let top = c.height;
     for (let y = 0; y < c.height; y++) {
       let run = 0;
-      while (run < 6 && y + run < c.height && !isSky(at(x, y + run))) run++;
+      while (run < 6 && y + run < c.height && !isSky(at(x, y + run)) && !isSun(at(x, y + run))) run++;
       if (run >= 6 || y + run >= c.height) {
         top = y;
         break;
       }
     }
-    for (let y = 0; y < top; y++) {
+    tops.push(top);
+  }
+  // 산 윤곽은 매끈하다: 둘레보다 툭 솟은 가는 기둥(해빛 자국)은 둘레 높이로 깎는다
+  const raw = [...tops];
+  for (let x = 0; x < c.width; x++) {
+    const win = raw.slice(Math.max(0, x - 5), x + 6).sort((p, q) => p - q);
+    const med = win[Math.floor(win.length / 2)];
+    if (raw[x] < med - 5) tops[x] = med;
+  }
+  for (let x = 0; x < c.width; x++) for (let y = 0; y < tops[x]; y++) d[at(x, y) + 3] = 0;
+  // 산비탈에 남은 해빛 빗금은 같은 줄의 가장 가까운 산 색으로 칠한다
+  for (let x = 0; x < c.width; x++) {
+    for (let y = tops[x]; y < c.height; y++) {
       const i = at(x, y);
-      if (!isGlow(i)) d[i + 3] = 0;
+      if (d[i + 3] === 0 || !isSun(i)) continue;
+      let src = -1;
+      for (let k = 1; k <= 16 && src < 0; k++) {
+        for (const xx of [x - k, x + k]) {
+          if (xx < 0 || xx >= c.width || y < tops[xx]) continue;
+          const j = at(xx, y);
+          if (d[j + 3] > 0 && !isSun(j) && !isSky(j)) {
+            src = j;
+            break;
+          }
+        }
+      }
+      if (src < 0) d[i + 3] = 0;
+      else for (let q = 0; q < 3; q++) d[i + q] = d[src + q];
     }
   }
   g.putImageData(data, 0, 0);
@@ -660,15 +687,6 @@ export class Renderer {
     const warm = mixRGB([255, 244, 206], [255, 204, 218], clamp01((view - 320) / 320));
     const sx = W * 0.92;
     const sy = -26;
-    // 해 둘레의 은은한 빛
-    for (const [rr, al] of [[54, 0.05], [38, 0.08], [24, 0.12]] as const) {
-      ctx.fillStyle = `rgba(${warm.map(Math.round).join(',')},${(al * I).toFixed(3)})`;
-      for (let dy = -rr; dy <= rr; dy += 2) {
-        const hw = Math.round(Math.sqrt(Math.max(0, rr * rr - dy * dy)));
-        if (sy + dy < -2) continue;
-        ctx.fillRect(Math.round(sx - hw), sy + dy, hw * 2, 2);
-      }
-    }
     const rays = [
       [113, 1.0, 0.1],
       [121, 1.6, 0.07],
