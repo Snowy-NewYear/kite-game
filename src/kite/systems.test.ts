@@ -568,3 +568,15 @@ describe('1000m 클리어 연출', () => {
     expect(seen).toContain('clear');
   });
 });
+
+describe('연 띄우기 높이', () => {
+  it('첫 성공에 예전 두 번째 자리까지 오르고, 나머지는 꼭대기까지 고르게 나뉜다', async () => {
+    const { launchLift, LAUNCH_FIRST_LIFT } = await import('./logic');
+    expect(launchLift(0)).toBe(0);
+    expect(launchLift(1)).toBeCloseTo(LAUNCH_FIRST_LIFT);
+    expect(LAUNCH_FIRST_LIFT).toBeCloseTo(2 / 5);
+    const steps = [1, 2, 3, 4].map((h) => launchLift(h + 1) - launchLift(h));
+    for (const d of steps) expect(d).toBeCloseTo(steps[0]);
+    expect(launchLift(5)).toBe(1);
+  });
+});

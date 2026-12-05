@@ -4,7 +4,9 @@ import { kiteAudio } from './audio';
 import { ALTITUDE, COUNTDOWN_DURATION, MULTI, STEP1, VIBRATION, type WindKind } from './constants';
 import { kiteBgm } from './bgm';
 import { GlobalRanking } from './ranking';
-import { readPlayerAnimal, readPlayerKite } from './village';
+import { readPlayerAnimal } from './village';
+import { availableKites, readKiteChoice, saveKiteChoice, type KiteLook } from './kiteChoices';
+import KitePicker from './ui/KitePicker';
 import RankingPanel from './ui/RankingPanel';
 import { setVibrationEnabled, vibrate } from './haptics';
 import { createSim, devJumpTo, heightMeters, isActivePhase, perfectBoost, perfectChain, resetToIdle, startGame, stepSim, timeLeft } from './logic';
@@ -128,6 +130,16 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
   const [pressed, setPressed] = useState(false);
   const [tapPulse, setTapPulse] = useState(0);
   const [settings, setSettings] = useState<KiteSettings>(() => loadSettings());
+  // 연 고르기: 기본 방패연·전통 연·마을에서 만든 내 연
+  const [kites] = useState(() => availableKites());
+  const [kite, setKite] = useState<KiteLook>(() => readKiteChoice(kites));
+  const kiteRef = useRef(kite);
+  kiteRef.current = kite;
+  const pickKite = useCallback((k: KiteLook) => {
+    setKite(k);
+    saveKiteChoice(k.id);
+    rendererRef.current?.setKite(k);
+  }, []);
   const [popup, setPopup] = useState<Popup | null>(null);
   const roomRef = useRef<SkyRoom | null>(null);
 
@@ -254,7 +266,7 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
     const stage = stageRef.current;
     const canvas = canvasRef.current;
     if (!stage || !canvas) return;
-    const renderer = new Renderer(canvas, readPlayerAnimal(), readPlayerKite());
+    const renderer = new Renderer(canvas, readPlayerAnimal(), kiteRef.current);
     rendererRef.current = renderer;
     // 개발 서버에서만: 브라우저 콘솔로 상태를 살펴보는 디버그 핸들 (배포 빌드에서는 제거됨)
     if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__kite = { sim: simRef.current, renderer, room: () => roomRef.current };
@@ -641,6 +653,7 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
                 </li>
                 <li>3분 동안 가장 높이 올라간 높이가 기록! 1000m에 닿으면 달토끼를 만나요. PERFECT가 이어질수록 {boostMeters}m → {boostMeters * 2}m → {boostMeters * 3}m 쑥!</li>
               </ol>
+              <KitePicker kites={kites} selected={kite.id} onPick={pickKite} />
               {hud.othersFlying > 0 && <p className="card-stats">지금 {hud.othersFlying}명이 하늘에서 연을 날리고 있어요</p>}
               {stats.playCount > 0 && (
                 <p className="card-stats">

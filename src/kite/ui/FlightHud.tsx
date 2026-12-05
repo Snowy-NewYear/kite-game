@@ -32,8 +32,8 @@ interface Props {
 
 const cfg = (k: WindKind) => (k === 'normal' ? null : WIND.KINDS[k]);
 
-/** STEP 2 진행 중 화면 위 정보: 바람 경고, 연속 유지·콤보, PERFECT 문구, 함께 나는 사람 이름표 */
-export default function FlightHud({ windStage, windKind, windTimer, streak, combo, showStreak, popup, ghosts }: Props) {
+/** STEP 2 진행 중 화면 위 정보: 바람 경고, PERFECT 문구, 함께 나는 사람 이름표 (연속 시간·콤보는 게이지 위에 render.ts가 그린다) */
+export default function FlightHud({ windStage, windKind, windTimer, popup, ghosts }: Props) {
   const wind = cfg(windKind);
   return (
     <>
@@ -66,13 +66,6 @@ export default function FlightHud({ windStage, windKind, windTimer, streak, comb
         <div className={`wind-chip wind-chip--${windKind}`} role="status">
           <b>{wind.label}</b>
           <span>{wind.hint}</span>
-        </div>
-      )}
-
-      {showStreak && streak >= 1 && (
-        <div className="streak-meter" aria-live="off">
-          <span>연속 {streak.toFixed(1)}초</span>
-          {combo > 0 && <b>콤보 ×{combo}</b>}
         </div>
       )}
 

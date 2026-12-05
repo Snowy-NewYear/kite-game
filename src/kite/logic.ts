@@ -309,7 +309,7 @@ export function stepSim(sim: Sim, rawDt: number, input: FrameInput, rng: Rng = M
       sim.taps += input.taps;
       events.push(...updateTiming(sim.timing, dt, input.taps, rng));
       sim.gauge = clamp(sim.timing.hits / STEP1.TARGET_HITS, 0, 1);
-      sim.lift += (sim.gauge - sim.lift) * (1 - Math.exp(-STEP1.LIFT_SMOOTHING * dt));
+      sim.lift += (launchLift(sim.timing.hits) - sim.lift) * (1 - Math.exp(-STEP1.LIFT_SMOOTHING * dt));
       placeStep1Kite(sim);
       if (sim.timing.hits >= STEP1.TARGET_HITS) {
         setPhase(sim, 'launch');
@@ -521,6 +521,19 @@ export function highSkyEffect(eff: WindEffect, high: { calm: number; space: numb
     drainMult: toward1(eff.drainMult),
     visualStrength: eff.visualStrength * w,
   };
+}
+
+/** 연 띄우기에서 첫 성공 때 연이 오르는 높이 (땅 0 ~ 띄우기 꼭대기 1). 예전 두 번째 성공 자리 */
+export const LAUNCH_FIRST_LIFT = 0.4;
+
+/**
+ * 성공 횟수 → 연의 높이 (0~1). 한 번만 맞혀도 연이 확 떠오르고,
+ * 나머지 성공은 그 위에서 꼭대기까지 고르게 나눠 오른다 (5번: 0, 0.4, 0.55, 0.7, 0.85, 1).
+ */
+export function launchLift(hits: number): number {
+  if (hits <= 0) return 0;
+  const n = STEP1.TARGET_HITS;
+  return clamp(LAUNCH_FIRST_LIFT + ((1 - LAUNCH_FIRST_LIFT) * (hits - 1)) / Math.max(1, n - 1), 0, 1);
 }
 
 /** 남은 비행 시간 (초) */

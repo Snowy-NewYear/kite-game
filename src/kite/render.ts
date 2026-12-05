@@ -28,10 +28,10 @@ import {
   SHOP_CHEERS,
 } from './skyObjects';
 import { ghostScreenPos, type Ghost } from './multiplayer';
-import { buildGhostKiteSprites, buildKiteSprite, GHOST_COLORS, PALETTE as P } from './sprites';
+import { buildGhostKiteSprites, GHOST_COLORS, PALETTE as P } from './sprites';
+import type { KiteLook, KiteTail } from './kiteChoices';
 import type { Sim } from './types';
 import {
-  buildDesignedKite,
   loadAnimal,
   loadVillageImages,
   ready,
@@ -124,6 +124,7 @@ function cutRidgeSky(img: HTMLImageElement): HTMLCanvasElement {
   const isSky = (i: number) => d[i + 2] - d[i] >= 25 && d[i] < 185 && d[i + 1] >= 125;
   // 해와 해빛 빗금: (255,222,160) (255,200,130) (250,186,116) 노랑·주황, (255,238,200) (255,214,196) 옅은 해빛
   const isSun = (i: number) => d[i] >= 245 && d[i + 1] >= 170 && d[i + 2] <= 205;
+  const orig = new Uint8ClampedArray(d);
   const tops: number[] = [];
   for (let x = 0; x < c.width; x++) {
     let top = c.height;
@@ -165,8 +166,99 @@ function cutRidgeSky(img: HTMLImageElement): HTMLCanvasElement {
       else for (let q = 0; q < 3; q++) d[i + q] = d[src + q];
     }
   }
+  fillSunValley(d, orig, c.width, c.height, tops, isSky);
   g.putImageData(data, 0, 0);
   return c;
+}
+
+/**
+ * 해가 있던 자리는 양옆 산의 비탈이 해에 가려져 있었다. 해를 지운 뒤 생긴 네모난 빈칸을
+ * 왼쪽 산의 오른쪽 비탈과 오른쪽 산의 왼쪽 비탈을 그 기울기대로 이어 그려 골짜기로 채운다.
+ * 윤곽선 → 눈 띠 → 산 몸통(같은 줄의 양옆 산 색) 순서로, 늘이거나 복사해 붙이지 않고 한 줄씩 칠한다.
+ */
+function fillSunValley(
+  d: Uint8ClampedArray,
+  orig: Uint8ClampedArray,
+  w: number,
+  h: number,
+  tops: number[],
+  isSky: (i: number) => boolean,
+) {
+  const at = (x: number, y: number) => (y * w + x) * 4;
+  // 해 원반(진한 노랑·주황)과 그 앞을 지나던 분홍 구름이 있던 가로 범위 (지우기 전 그림에서 잰다)
+  const isDisk = (i: number) => orig[i] >= 245 && orig[i + 1] >= 170 && orig[i + 2] <= 175;
+  const isCloud = (i: number) =>
+    (orig[i] === 255 && orig[i + 1] === 238 && orig[i + 2] === 238) ||
+    (orig[i] === 252 && orig[i + 1] === 224 && orig[i + 2] === 226) ||
+    (orig[i] === 236 && orig[i + 1] === 176 && orig[i + 2] === 196);
+  let x0 = w;
+  let x1 = -1;
+  let y0 = h;
+  for (let x = 0; x < w; x++) {
+    for (let y = 0; y < h; y++) {
+      if (isDisk(at(x, y))) {
+        x0 = Math.min(x0, x);
+        x1 = Math.max(x1, x);
+        y0 = Math.min(y0, y);
+        break;
+      }
+    }
+  }
+  if (x1 < 0) return;
+  const hasCloud = (x: number) => {
+    for (let y = y0; y < h; y++) if (isCloud(at(x, y))) return true;
+    return false;
+  };
+  while (x0 > 8 && hasCloud(x0 - 1)) x0--;
+  while (x1 < w - 9 && hasCloud(x1 + 1)) x1++;
+  const L = Math.max(8, x0 - 2);
+  const R = Math.min(w - 9, x1 + 2);
+  // 오른쪽 산의 드러난 왼쪽 비탈 기울기를 재서, 왼쪽 산도 같은 기울기로 내려오게 한다 (산 둘이 마주 보는 V자 골짜기)
+  const slope = clampN((tops[R] - tops[Math.min(w - 1, R + 12)]) / 12, 0.55, 0.9);
+  const color = (x: number, y: number): [number, number, number] => {
+    const i = at(x, y);
+    return [d[i], d[i + 1], d[i + 2]];
+  };
+  const outline = color(L, tops[L]);
+  const snow = color(L, Math.min(h - 1, tops[L] + 2));
+  // 산 몸통 색: 양옆 산 안쪽의 같은 높이 색을 가져와 가로로 섞는다 (위아래·좌우 그라데이션이 끊기지 않게)
+  const isBody = (i: number) => d[i + 3] > 0 && !isSky(i) && d[i + 2] > 150 && Math.abs(d[i] - d[i + 2]) < 70;
+  const sample = (y: number, from: number, dir: -1 | 1): [number, number, number] | null => {
+    for (let k = 0; k < 30; k++) {
+      const xx = from + dir * k;
+      if (xx < 0 || xx >= w) break;
+      const yy = Math.min(h - 1, Math.max(y, tops[xx] + 6));
+      if (isBody(at(xx, yy))) return color(xx, yy);
+    }
+    return null;
+  };
+  for (let x = L + 1; x < R; x++) {
+    const top = Math.round(Math.min(tops[L] + slope * (x - L), tops[R] + slope * (R - x)));
+    tops[x] = top;
+    const t = (x - L) / (R - L);
+    for (let y = 0; y < h; y++) {
+      const i = at(x, y);
+      if (y < top) {
+        d[i + 3] = 0;
+        continue;
+      }
+      const depth = y - top;
+      let col: [number, number, number];
+      if (depth === 0) col = outline;
+      else if (depth <= 3 + ((x * 7) % 3 === 0 ? 1 : 0)) col = snow;
+      else {
+        const cl = sample(y, L - 3, -1);
+        const cr = sample(y, R + 3, 1);
+        const p = cl ?? cr ?? snow;
+        const q = cr ?? p;
+        col = [0, 1, 2].map((k) => Math.round(p[k] + (q[k] - p[k]) * t)) as [number, number, number];
+      }
+      d[i] = col[0];
+      d[i + 1] = col[1];
+      d[i + 2] = col[2];
+      d[i + 3] = 255;
+    }
+  }
 }
 
 const V = {
@@ -204,7 +296,7 @@ export class Renderer {
   private animal: AnimalFrames;
   private animalId: AnimalId;
   private kiteSprite: HTMLCanvasElement;
-  private defaultKite = buildKiteSprite();
+  private kiteTail: KiteTail;
   private ghostKites = buildGhostKiteSprites();
   private gaugeCanvas = document.createElement('canvas');
   private flakes: Flake[] = [];
@@ -231,14 +323,15 @@ export class Renderer {
   constructor(
     private canvas: HTMLCanvasElement,
     animal: AnimalId,
-    kiteDesign: number[] | null,
+    kite: KiteLook,
   ) {
     this.ctx = canvas.getContext('2d')!;
     this.art = loadVillageImages(() => this.buildLayers());
     this.zone = loadKiteZone(() => this.buildLayers());
     this.animalId = animal;
     this.animal = loadAnimal(animal);
-    this.kiteSprite = kiteDesign ? buildDesignedKite(kiteDesign) : this.defaultKite;
+    this.kiteSprite = kite.sprite;
+    this.kiteTail = kite.tail;
   }
 
   /** 내 동물이 바뀌었을 때 (시작 화면에서 고르기) */
@@ -248,9 +341,10 @@ export class Renderer {
     this.animal = loadAnimal(id);
   }
 
-  /** 내가 만든 연 디자인 (없으면 기본 방패연) */
-  setKiteDesign(px: number[] | null) {
-    this.kiteSprite = px ? buildDesignedKite(px) : this.defaultKite;
+  /** 시작 화면에서 고른 연 */
+  setKite(kite: KiteLook) {
+    this.kiteSprite = kite.sprite;
+    this.kiteTail = kite.tail;
   }
 
   /** 컨테이너 비율에 맞춰 논리 해상도를 정한다 (가로 고정, 세로 가변) */
@@ -831,17 +925,23 @@ export class Renderer {
     const hh = (sp.height * S * scale) / 2;
     const cos = Math.cos(rot);
     const sin = Math.sin(rot);
-    const len = Math.round((9 + sim.windStrength * 4) * scale);
+    const len0 = Math.round((9 + sim.windStrength * 4) * scale);
     const flutter = 9 + sim.windStrength * 10;
-    const corners: Array<[number, number, string]> = [
-      [-hw + 2, hh - 2, P.blue],
-      [hw - 2, hh - 2, P.yellow],
-    ];
-    for (const [lx, ly, color] of corners) {
+    const tail = this.kiteTail;
+    const corners: Array<[number, number, string]> =
+      tail.kind === 'center'
+        ? [[0, hh - 1, tail.colors[0]]]
+        : [
+            [-hw + 2, hh - 2, tail.colors[0]],
+            [hw - 2, hh - 2, tail.colors[1] ?? tail.colors[0]],
+          ];
+    const len = tail.kind === 'center' ? len0 + 5 : len0;
+    for (const [lx, ly, color0] of corners) {
       const ox = x + lx * cos - ly * sin;
       const oy = y + lx * sin + ly * cos;
-      ctx.fillStyle = color;
       for (let i = 1; i <= len; i++) {
+        // 가오리연 꼬리는 두 색이 세 칸씩 번갈아 (색동 꼬리)
+        ctx.fillStyle = tail.kind === 'center' ? tail.colors[Math.floor(i / 3) % tail.colors.length] : color0;
         const wave = Math.sin(sim.clock * flutter + i * 0.9 + lx) * i * (0.3 + sim.windStrength * 0.25);
         ctx.fillRect(Math.round(ox - sim.windStrength * i * 1.6 + wave), Math.round(oy + i * 2 * (1 - sim.windStrength * 0.3)), 2, 2);
       }
@@ -1114,7 +1214,8 @@ export class Renderer {
     const st = sim.combo.streak;
     if (sim.phase === 'step2' && st >= 0.3) {
       const c = this.ctx;
-      const label = `연속 ${st.toFixed(1)}초`;
+      const combo = sim.combo.combo;
+      const label = combo > 0 ? `연속 ${st.toFixed(1)}초 · 콤보 ×${combo}` : `연속 ${st.toFixed(1)}초`;
       c.font = '10px Jua, sans-serif';
       const lw = Math.ceil(c.measureText(label).width) + 8;
       const lh = 13;
