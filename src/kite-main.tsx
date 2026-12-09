@@ -2,12 +2,15 @@
 import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { KiteGame } from './kite';
+import { exitToVillage } from './village';
 import './app.css';
 
 function KiteOnly() {
   const [toast, setToast] = useState<string | null>(null);
+  // 맵 안이면 맵으로 돌아가고, 주소로 바로 열었으면 안내만 띄운다
   const handleReturnToVillage = () => {
-    setToast('한옥마을은 아직 준비 중이에요');
+    if (exitToVillage()) return;
+    setToast('마을은 눈꽃마을 화면에서 열어 주세요');
     window.setTimeout(() => setToast(null), 1800);
   };
   return (
