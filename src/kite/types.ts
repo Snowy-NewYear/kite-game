@@ -104,8 +104,10 @@ export interface SpaceState {
   time: number;
   /** 바로 앞 이벤트 (효과가 풀리는 중) */
   prev: SpaceKind;
-  /** 지금까지 들어선 구간 수 (0~3, 다시 내려가도 줄지 않는다) */
+  /** 지금까지 들어선 구간 수 (다시 내려가도 줄지 않는다) */
   reached: number;
+  /** 무중력에서 초록 구간이 떠다니는 길을 판마다 다르게 만드는 값 */
+  seed: number;
 }
 
 export interface Sim {
@@ -190,7 +192,7 @@ export type SimEvent =
   | 'moonRabbit'
   /** 880m: 우주에 들어섬 (바람이 모두 멎음) */
   | 'space'
-  /** 우주 구간 이벤트 시작 (무중력·소행성 접근·중력 이상) */
+  /** 우주 구간 이벤트(무중력) 시작 */
   | 'spaceEvent'
   /** 클리어 연출: 달토끼가 연줄을 잡은 순간 */
   | 'rabbitGrab'

@@ -82,7 +82,7 @@ export function createSim(): Sim {
 }
 
 export function createSpace(): SpaceState {
-  return { kind: 'none', time: 0, prev: 'none', reached: 0 };
+  return { kind: 'none', time: 0, prev: 'none', reached: 0, seed: 0 };
 }
 
 /** 처음 시작·재도전 모두 이 함수로 판 단위 상태를 완전히 초기화한다. */
@@ -196,7 +196,7 @@ export function updateZone(
   const half = zone.size / 2;
 
   zone.retargetIn -= dt;
-  // 중력 이상: 위아래로 오가는 폭만큼 가장자리를 비워 둔다 (물결이 게이지 끝에서 뭉개지지 않게)
+  // 무중력: 떠다니는 폭만큼 가장자리를 비워 둔다 (게이지 끝에서 뭉개지지 않게)
   const wave = eff.zoneWave ?? 0;
   if (wave > 0) zone.goal = clamp(zone.goal, half + wave, 1 - half - wave);
   if (zone.retargetIn <= 0 || Math.abs(zone.goal - zone.center) < 0.02) {
@@ -215,7 +215,7 @@ export function updateZone(
     zone.center = 1 - half;
     zone.vel = Math.min(0, zone.vel);
   }
-  zone.shake = eff.zoneShake * shakeNoise + wave * Math.sin((sim.clock * Math.PI * 2) / SPACE.GRAVITY.wavePeriod);
+  zone.shake = eff.zoneShake * shakeNoise + wave * zeroGFloat(sim.clock, sim.space.seed, zeroGLevel(sim.altitude).speed);
 }
 
 function pickGoal(center: number, half: number, rng: Rng): number {
@@ -311,7 +311,7 @@ export function devJumpTo(sim: Sim, meters: number): void {
   sim.skyStage = sim.altitude >= HIGH_SKY.CALM_FULL ? 3 : sim.altitude >= HIGH_SKY.MOON_RABBIT ? 2 : sim.altitude >= HIGH_SKY.CALM_FROM ? 1 : 0;
   const below = SPACE.STAGES.filter((st) => sim.altitude >= st.to).length;
   sim.space = { ...createSpace(), reached: Math.min(below, SPACE.STAGES.length - 1) };
-  if (top) sim.space = { kind: 'gravity', time: SPACE.MIN_DWELL, prev: 'none', reached: SPACE.STAGES.length };
+  if (top) sim.space = { kind: 'zeroG', time: SPACE.MIN_DWELL, prev: 'none', reached: SPACE.STAGES.length, seed: 0 };
   const home = kiteSkyPos(sim.altitude);
   sim.kite.x = home.x;
   sim.kite.y = home.y;
@@ -474,7 +474,7 @@ function stepFlight(sim: Sim, dt: number, input: FrameInput, rng: Rng, events: S
   }
 
   // 우주 구간 이벤트: 고도에 따라 순서대로 한 번씩
-  updateSpace(sim, dt, events);
+  updateSpace(sim, dt, events, rng);
 
   const eff = combineEffects(highSkyEffect(windEffect(sim.windEvent), high), spaceEffect(sim.space, sim.clock, sim.altitude));
   // 흔들림: 서로 다른 주기의 사인을 섞어 불규칙하지만 결정적인 값.
@@ -553,7 +553,7 @@ export function spaceStageAt(altitude: number): number {
 }
 
 /** 우주 이벤트 진행: 새 구간에 처음 들어서면 그 이벤트를 시작한다 (한 판에 구간마다 한 번, 한 프레임에 하나씩) */
-export function updateSpace(sim: Sim, dt: number, events: SimEvent[]): void {
+export function updateSpace(sim: Sim, dt: number, events: SimEvent[], rng: Rng = Math.random): void {
   const st = sim.space;
   st.time += dt;
   if (sim.skyStage < 3) return;
@@ -563,6 +563,7 @@ export function updateSpace(sim: Sim, dt: number, events: SimEvent[]): void {
     st.kind = stage.kind;
     st.time = 0;
     st.reached += 1;
+    st.seed = rng() * 1000;
     events.push('spaceEvent');
   }
 }
@@ -584,35 +585,32 @@ export function spaceCap(sim: Sim): number {
   return cur.to - 0.5;
 }
 
-const SPACE_LABELS: Record<Exclude<SpaceKind, 'none'>, (typeof SPACE.STAGES)[number]> = {
-  zeroG: SPACE.STAGES[0],
-  asteroid: SPACE.STAGES[1],
-  gravity: SPACE.STAGES[2],
-};
-export function spaceStageInfo(kind: SpaceKind) {
-  return kind === 'none' ? null : SPACE_LABELS[kind];
+/** 무중력의 세기: 880m에서 1000m로 갈수록 초록 구간이 크게·빠르게 떠다닌다 */
+export function zeroGLevel(altitude: number): { amp: number; speed: number } {
+  const z = SPACE.ZERO_G;
+  const k = clamp((altitude - SPACE.FROM) / (ALTITUDE.MAX - SPACE.FROM), 0, 1);
+  return { amp: lerp(z.floatFrom, z.floatTo, k), speed: lerp(z.speedFrom, z.speedTo, k) };
+}
+
+/**
+ * 무중력에서 초록 구간이 떠다니는 길 (-1~1).
+ * 서로 나누어떨어지지 않는 주기의 물결 넷을 판마다 다른 위상(seed)으로 섞어, 되풀이되지 않고 예측하기 어렵다.
+ * 다만 가장 빠른 물결도 눈으로 따라갈 수 있는 빠르기다.
+ */
+export function zeroGFloat(clock: number, seed: number, speed: number): number {
+  const t = clock * speed;
+  return (
+    0.42 * Math.sin(t * 0.61 + seed) +
+    0.28 * Math.sin(t * 1.13 + seed * 1.7) +
+    0.18 * Math.sin(t * 1.97 + seed * 2.3) +
+    0.12 * Math.sin(t * 2.89 + seed * 3.1)
+  );
 }
 
 /** 우주 이벤트 한 가지의 최대 효과 */
-function spaceKindEffect(kind: SpaceKind, clock: number): WindEffect {
-  switch (kind) {
-    case 'zeroG': {
-      const z = SPACE.ZERO_G;
-      return {
-        ...NO_WIND_EFFECT,
-        barAccelMult: z.accelMult,
-        barSpeedMult: z.speedMult,
-        barPush: z.float * Math.sin(clock * Math.PI * 2 * z.floatHz),
-        zoneSizeAdd: z.zoneSizeAdd,
-      };
-    }
-    case 'asteroid':
-      return { ...NO_WIND_EFFECT, zoneSizeAdd: SPACE.ASTEROID.zoneSizeAdd, barAccelMult: SPACE.ASTEROID.accelMult };
-    case 'gravity':
-      return { ...NO_WIND_EFFECT, zoneWave: SPACE.GRAVITY.waveAmp, zoneSizeAdd: SPACE.GRAVITY.zoneSizeAdd, barAccelMult: SPACE.GRAVITY.accelMult };
-    default:
-      return NO_WIND_EFFECT;
-  }
+function spaceKindEffect(kind: SpaceKind, _clock: number, altitude: number = SPACE.FROM): WindEffect {
+  if (kind !== 'zeroG') return NO_WIND_EFFECT;
+  return { ...NO_WIND_EFFECT, zoneWave: zeroGLevel(altitude).amp, zoneSizeAdd: SPACE.ZERO_G.zoneSizeAdd };
 }
 
 /** 효과를 w(0~1)만큼만 적용 */
@@ -657,17 +655,16 @@ export function spaceRamp(st: SpaceState): number {
 }
 
 /**
- * 우주 이벤트 효과: 지금 이벤트는 예고(DELAY) 뒤 RAMP초에 걸쳐 들어오고, 앞 이벤트는 FADE초에 걸쳐 풀린다.
- * 우주 아래로 떨어지면(860m 밑) 효과도 꺼진다. 한 번에 두 이벤트가 온전히 겹치지 않는다.
+ * 우주 이벤트 효과: 예고(DELAY) 뒤 RAMP초에 걸쳐 들어온다. 우주 아래로 떨어지면(860m 밑) 효과도 꺼진다.
  */
 export function spaceEffect(st: SpaceState, clock: number, altitude: number): WindEffect {
   if (st.kind === 'none') return NO_WIND_EFFECT;
   const inside = clamp((altitude - (SPACE.FROM - 20)) / 20, 0, 1);
   if (inside <= 0) return NO_WIND_EFFECT;
-  const cur = scaleEffect(spaceKindEffect(st.kind, clock), spaceRamp(st) * inside);
+  const cur = scaleEffect(spaceKindEffect(st.kind, clock, altitude), spaceRamp(st) * inside);
   const fade = st.prev !== 'none' ? clamp(1 - st.time / SPACE.FADE, 0, 1) : 0;
   if (fade <= 0) return cur;
-  return combineEffects(scaleEffect(spaceKindEffect(st.prev, clock), fade * inside), cur);
+  return combineEffects(scaleEffect(spaceKindEffect(st.prev, clock, altitude), fade * inside), cur);
 }
 
 /**

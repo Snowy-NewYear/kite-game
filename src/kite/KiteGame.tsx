@@ -710,12 +710,6 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
           />
         )}
 
-        {phase === 'step2' && !showHint && (
-          <div className="balance-label" style={{ right: `${(1 - gaugeLeft) * 100 - 1}%`, top: `${(layout ? layout.gauge.y1 : 0.76) * 100}%` }} aria-hidden>
-            균형
-          </div>
-        )}
-
         {phase === 'countdown' && (
           <div className="center-pop" key={hud.countdown}>
             <span className="center-pop__num">{hud.countdown}</span>

@@ -247,17 +247,19 @@ export const GAME = {
 } as const;
 
 // ───────── 1000m 클리어 연출 (초) ─────────
-// 1000m 돌파 → 입력 종료, 반짝 → 화면 아래(달)에서 달토끼 팔이 쑥 올라와 연줄을 낚아챔
-// → 연을 쥔 채 화면 밖으로 쏙 → 잠깐 고요 → 별빛이 퍼지며 '달토끼에게 연을 선물했어요!' → 결과
+// 1000m 돌파 → 입력 종료, 반짝 · 달토끼가 '!' → 연이 마지막 자리에서 달 옆까지 날아오름
+// → 달토끼가 팔을 뻗어 연줄을 덥석 → 연을 품으로 끌어와 꼭 안고 깡충 → 잠깐 고요 → 별빛 → 문구 → 결과
 export const CLEAR_SCENE = {
-  /** 1000m 강조 (연이 살짝 멈칫) */
-  SETTLE: 0.7,
-  /** 팔이 화면 아래에서 올라오기 시작 */
-  ARM_IN: 0.9,
+  /** 1000m 강조 (반짝), 토끼가 알아챔 */
+  SETTLE: 0.4,
+  /** 연이 달 옆에 다 올라온 순간 */
+  KITE_UP: 1.8,
+  /** 토끼가 팔을 뻗기 시작 */
+  ARM_IN: 1.5,
   /** 팔이 연줄을 쥐는 순간 */
-  GRAB: 2.1,
-  /** 연을 쥔 팔이 화면 밖으로 다 사라진 순간 */
-  PULL_END: 3.5,
+  GRAB: 2.2,
+  /** 연을 품에 다 끌어온 순간 */
+  PULL_END: 3.4,
   /** 잠깐 고요한 뒤 별빛이 퍼지기 시작 */
   STARBURST: 4.4,
   /** 문구 */
@@ -270,39 +272,34 @@ export const HIGH_SKY = {
   /** 바람이 잦아들기 시작하는 높이 */
   CALM_FROM: 700,
   /** 달과 달토끼가 보이기 시작하는 높이 (알림) */
-  MOON_RABBIT: 805,
+  MOON_RABBIT: 830,
   /** 우주: 바람 이벤트가 모두 끝나고 더는 일어나지 않는 높이 */
   CALM_FULL: 880,
 } as const;
 
 // ───────── 우주 구간 전용 이벤트 (880~1000m, 최종 도전) ─────────
-// 고도에 따라 순서대로 한 번씩: 무중력 → 소행성 접근 → 중력 이상. 한 번에 하나만 적용된다.
-// 안내가 뜬 뒤 DELAY초 예고 후 효과가 RAMP초에 걸쳐 들어오고, 다음 이벤트로 넘어가면 앞 효과는 FADE초에 걸쳐 풀린다.
-export type SpaceKind = 'none' | 'zeroG' | 'asteroid' | 'gravity';
+// 우주에 들어서면 '무중력' 하나만: 초록 구간이 예측할 수 없이 둥실둥실 떠다닌다.
+// 여러 주기의 물결을 판마다 다른 위상으로 섞어 패턴을 외울 수 없게 하고, 1000m에 가까울수록 크게·빠르게 떠다닌다.
+// 안내가 뜬 뒤 DELAY초 예고 후 효과가 RAMP초에 걸쳐 들어온다.
+export type SpaceKind = 'none' | 'zeroG';
 export const SPACE = {
   FROM: 880,
   STAGES: [
-    { kind: 'zeroG', from: 880, to: 910, label: '무중력', hint: '막대가 둥실둥실 움직여요!' },
-    { kind: 'asteroid', from: 910, to: 950, label: '소행성 접근', hint: '초록 구간이 좁아져요!' },
-    { kind: 'gravity', from: 950, to: 1000, label: '중력 이상', hint: '초록 구간이 위아래로 움직여요!' },
+    { kind: 'zeroG', from: 880, to: 1000, label: '무중력', hint: '초록 구간이 둥실둥실 떠다녀요!' },
   ] as ReadonlyArray<{ kind: Exclude<SpaceKind, 'none'>; from: number; to: number; label: string; hint: string }>,
   /** 예고 시간 (초) */
   DELAY: 1.3,
-  RAMP: 0.8,
+  RAMP: 1.2,
   FADE: 0.5,
   /** 우주에서의 기본 상승량 배율과 콤보 보너스 상한 (m) */
-  CLIMB_MULT: 0.92,
+  CLIMB_MULT: 0.95,
   BONUS_CAP: 10,
-  /** 한 구간에 최소 이만큼 머물러야 다음 구간으로 넘어갈 수 있다 (콤보로 구간을 건너뛰지 않게) */
-  MIN_DWELL: 5,
+  /** 우주에 최소 이만큼 머물러야 1000m에 닿는다 (콤보로 우주를 건너뛰지 않게) */
+  MIN_DWELL: 12,
   /** 남은 시간이 이보다 적으면 최소 체류를 적용하지 않는다 (시간에 쫓겨 클리어를 못 하는 일이 없게) */
   DWELL_OFF_WHEN_LEFT: 20,
-  // 무중력: 막대 가속이 약하고 관성이 커서 미끄러지듯, 천천히 둥실 떠오르고 가라앉는 힘
-  ZERO_G: { accelMult: 0.55, speedMult: 0.85, float: 0.45, floatHz: 0.35, zoneSizeAdd: 0.02 },
-  // 소행성 접근: 초록 구간이 좁아진다 (관성은 조금 남는다)
-  ASTEROID: { zoneSizeAdd: -0.07, accelMult: 0.8 },
-  // 중력 이상: 초록 구간이 눈에 보이는 박자로 위아래로 크게 오간다
-  GRAVITY: { waveAmp: 0.13, wavePeriod: 3.4, zoneSizeAdd: -0.02, accelMult: 0.85 },
+  // 무중력: 초록 구간이 떠다니는 폭(게이지 비율)과 빠르기 배율 — 880m에서 1000m로 갈수록 커진다
+  ZERO_G: { floatFrom: 0.1, floatTo: 0.17, speedFrom: 0.8, speedTo: 1.25, zoneSizeAdd: 0.01 },
 } as const;
 
 // ───────── 높이별 하늘 (m) ─────────

@@ -8,8 +8,6 @@ export type EventIconKey =
   | 'headwind'
   | 'gust'
   | 'zeroG'
-  | 'asteroid'
-  | 'gravity'
   | 'calm'
   | 'moon'
   | 'space';
@@ -108,36 +106,6 @@ const MAPS: Record<EventIconKey, string[]> = {
     '.w......ppp.',
     'www......p..',
     '.w..........',
-  ],
-  // 소행성: 꼬리 달린 돌덩이
-  asteroid: [
-    '............',
-    '......ooooo.',
-    '.....osssSso',
-    '....ossSsssS',
-    '.y..osssssSo',
-    'yYy.oSsssSSo',
-    '.y.yosSssSo.',
-    '..yYyoSSSo..',
-    '.yYy..ooo...',
-    'yYy.........',
-    '.y..........',
-    '............',
-  ],
-  // 중력 이상: 물결 고리 + 위아래 화살표
-  gravity: [
-    '.....oo.....',
-    '....oPPo....',
-    '...oPPPPo...',
-    '..o.oppo.o..',
-    '.oP.oppo.Po.',
-    'oP.oppppo.Po',
-    'oP.oppppo.Po',
-    '.oP.oppo.Po.',
-    '..o.oppo.o..',
-    '...oPPPPo...',
-    '....oPPo....',
-    '.....oo.....',
   ],
   // 고요한 하늘: 초승달 + 별
   calm: [

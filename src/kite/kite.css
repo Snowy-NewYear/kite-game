@@ -1010,20 +1010,6 @@
 }
 .streak-tag.is-combo b:last-child { color: var(--gold); }
 
-/* ───── 균형 게이지 이름표 ───── */
-.balance-label {
-  position: absolute;
-  z-index: 2;
-  margin-top: 4px;
-  padding: 0 4px;
-  border-radius: 5px;
-  background: rgba(30, 22, 64, 0.72);
-  color: #fff;
-  font-size: 11px;
-  transform: translateX(50%);
-  pointer-events: none;
-}
-
 /* ───── 판정 문구 (화면 아래쪽 가운데, 이벤트 안내와 다른 자리) ───── */
 .judge-pop {
   position: absolute;

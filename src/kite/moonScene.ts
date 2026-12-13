@@ -1,34 +1,44 @@
-// 달과 달토끼. 달토끼는 눈꽃마을의 토끼 캐릭터 그림(world/chars/characters/rabbit)을 그대로 쓰고,
+// 달과 달토끼. 달토끼는 눈꽃마을의 토끼 캐릭터 그림(world/chars/characters/rabbit)을,
 // 절구·떡메는 마을 떡집 절구 그림(world/tteok/o_mortar.png)을 몸통·떡메 머리로 나눠 쓴다.
+// 달에 새겨진 그림자처럼 보이도록 모두 회색 톤으로 바꿔 그린다 (모양·비율·픽셀은 원본 그대로).
 // 모든 그림은 '달 위 1배 픽셀'에 그린 뒤 정수 배율로만 붙인다 (도트가 흐려지지 않게).
 //
-// 800m 언저리 달토끼 동작 (높이에 따라, render.ts가 rabbitPoseAt로 고른다):
+// 달토끼 동작 (높이에 따라, render.ts가 rabbitPoseAt로 고른다):
 //   1) 절구에 떡방아를 찧는다
-//   2) 연이 가까워지면 떡메를 내려놓고 멈춘다
-//   3) 고개를 들어 연 쪽(오른쪽 위)을 바라본다 ('!')
+//   2) 연이 달에 가까워지면 떡메를 내려놓고 멈춘다
+//   3) 고개를 들어 연 쪽(오른쪽)을 바라본다 ('!')
 //   4) 앞을 보며 반갑게 손을 흔든다 (하트가 몽글몽글)
-//   5) 더 높이 오르면 달과 함께 화면 아래로 자연스럽게 지나간다
+//   5) 1000m: 날아온 연의 줄을 팔을 뻗어 덥석 잡고(reach) 품에 꼭 안는다(hold) — clearScene.ts
 
 import rabbitRightUrl from './assets/village/moon/rabbit_idle_right.png';
 import rabbitDownUrl from './assets/village/moon/rabbit_idle_down.png';
 import mortarUrl from './assets/village/moon/o_mortar_bowl.png';
 import malletUrl from './assets/village/moon/o_mallet_head.png';
 
-/** 토끼 그림의 색 (마을 토끼 캐릭터에서 뽑음) — 클리어 때 뻗는 팔도 같은 색으로 그린다 */
+/** 회색 톤 단계 (어두움 → 밝음). 달 표면에 새겨진 듯한 따뜻한 회색 */
+export const GRAY_RAMP = ['#5f5a4f', '#7c7565', '#a29b87', '#c2bba5', '#dcd5bf', '#efe9d6'] as const;
+
+/** 원본 색의 밝기로 회색 단계를 고른다 (원본의 명암 차이는 그대로 남는다) */
+export function grayLevel(r: number, g: number, b: number): number {
+  const lum = 0.3 * r + 0.59 * g + 0.11 * b;
+  return lum < 60 ? 0 : lum < 105 ? 1 : lum < 150 ? 2 : lum < 205 ? 3 : lum < 238 ? 4 : 5;
+}
+
+/** 토끼 팔·손을 그리는 회색 (회색으로 바꾼 토끼 그림과 같은 단계) */
 export const RABBIT_PAL = {
-  outline: '#6e4638',
-  fur: '#f7dfc8',
-  furShade: '#e6c3a5',
-  furLight: '#fdeedd',
-  pink: '#ffafb6',
+  outline: GRAY_RAMP[1],
+  fur: GRAY_RAMP[4],
+  furShade: GRAY_RAMP[3],
+  furLight: GRAY_RAMP[5],
+  pink: GRAY_RAMP[3],
   pinkDeep: '#e8808e',
-  belly: '#fffaf5',
-  eye: '#35222a',
+  belly: GRAY_RAMP[5],
+  eye: GRAY_RAMP[0],
 } as const;
 
-/** 떡메 손잡이 색 (마을 절구 그림에서) */
-const WOOD = { edge: '#733d2f', mid: '#b17043', light: '#da9a59' } as const;
-const RICE = '#ece2d6';
+/** 떡메 손잡이 색 (회색) */
+const WOOD = { edge: GRAY_RAMP[1], mid: GRAY_RAMP[2], light: GRAY_RAMP[3] } as const;
+const RICE = GRAY_RAMP[5];
 
 // ───────── 달 그림 (임시 디자인) ─────────
 // ※ 달 표면 세부 디자인은 레퍼런스 이미지를 받은 뒤 확정할 예정이다.
@@ -173,7 +183,32 @@ export function moonImages(): MoonImages {
 }
 const ok = (i: HTMLImageElement) => i.complete && i.naturalWidth > 0;
 
-export type RabbitMode = 'pound' | 'look' | 'wave';
+/** 그림을 회색 톤으로 바꾼 캔버스 (한 번 만들어 두고 다시 쓴다) */
+const grayCache = new WeakMap<HTMLImageElement, HTMLCanvasElement>();
+function gray(i: HTMLImageElement): HTMLCanvasElement | null {
+  if (!ok(i)) return null;
+  let c = grayCache.get(i);
+  if (c) return c;
+  c = document.createElement('canvas');
+  c.width = i.naturalWidth;
+  c.height = i.naturalHeight;
+  const g = c.getContext('2d', { willReadFrequently: true })!;
+  g.drawImage(i, 0, 0);
+  const data = g.getImageData(0, 0, c.width, c.height);
+  const d = data.data;
+  for (let k = 0; k < d.length; k += 4) {
+    if (d[k + 3] === 0) continue;
+    const hex = GRAY_RAMP[grayLevel(d[k], d[k + 1], d[k + 2])];
+    d[k] = parseInt(hex.slice(1, 3), 16);
+    d[k + 1] = parseInt(hex.slice(3, 5), 16);
+    d[k + 2] = parseInt(hex.slice(5, 7), 16);
+  }
+  g.putImageData(data, 0, 0);
+  grayCache.set(i, c);
+  return c;
+}
+
+export type RabbitMode = 'pound' | 'look' | 'wave' | 'reach' | 'hold';
 
 export interface RabbitPose {
   mode: RabbitMode;
@@ -185,6 +220,8 @@ export interface RabbitPose {
   exclaim: number;
   /** 손 흔들기 박자 (초) */
   wave: number;
+  /** 깡충 (위로 px) */
+  hop?: number;
 }
 
 const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
@@ -201,14 +238,14 @@ export function poundAt(clock: number): { lift: number; impact: number } {
   return { lift, impact };
 }
 
-/** 달토끼가 동작을 바꾸는 높이 (카메라 높이 m) */
+/** 달토끼가 동작을 바꾸는 높이 (카메라 높이 m). 달은 1000m까지 화면 위쪽에 머물고, 연이 달에 가까워질수록 */
 export const RABBIT_STAGES = {
-  /** 이 높이부터 떡방아를 멈춘다 (연이 달 옆으로 가까워짐) */
-  STOP: 838,
+  /** 이 높이부터 떡방아를 멈춘다 (연이 달에 가까워짐) */
+  STOP: 922,
   /** 이 높이부터 연을 바라본다 */
-  LOOK: 846,
+  LOOK: 932,
   /** 이 높이부터 앞을 보며 손을 흔든다 */
-  WAVE: 866,
+  WAVE: 958,
 } as const;
 
 /** 높이(m)에 따른 달토끼 자세. 아래로 다시 내려가면 다시 떡방아를 찧는다. */
@@ -231,14 +268,16 @@ export function rabbitPoseAt(m: number, clock: number): RabbitPose {
 const FEET_Y = 30;
 const RABBIT_X = -36;
 const MORTAR_X = -6;
+/** 달 중심 기준 토끼 앞어깨 (클리어 때 화면에서 뻗는 팔이 시작되는 곳) */
+export const RABBIT_SHOULDER = { x: RABBIT_X + 24, y: FEET_Y - 31 + 20 } as const;
 
 /** 토끼·절구·떡메를 달 캔버스에 그린다 */
 export function drawRabbitScene(g: CanvasRenderingContext2D, c: number, pose: RabbitPose) {
   const im = moonImages();
   const feet = c + FEET_Y;
   const rx = c + RABBIT_X;
-  const bob = pose.mode === 'pound' ? (pose.lift > 0.6 ? -1 : pose.impact > 0.5 ? 1 : 0) : pose.mode === 'look' ? -1 : 0;
-  const ry = feet - 31 + bob;
+  const bob = pose.mode === 'pound' ? (pose.lift > 0.6 ? -1 : pose.impact > 0.5 ? 1 : 0) : pose.mode === 'look' || pose.mode === 'reach' ? -1 : 0;
+  const ry = feet - 31 + bob - Math.round(pose.hop ?? 0);
   const mx = c + MORTAR_X;
   const my = feet - 33;
   const bowlCx = mx + 20;
@@ -260,9 +299,11 @@ export function drawRabbitScene(g: CanvasRenderingContext2D, c: number, pose: Ra
   const grip = pose.mode === 'pound' ? { x: rx + 25, y: ry + 22 - Math.round(lift * 3) } : { x: rx + 30, y: ry + 6 };
 
   // 그리는 순서: 토끼 → 절구 → 떡메 손잡이 → 떡메 머리 → 손 (손이 손잡이를 감싸 쥔다)
-  const sprite = pose.mode === 'wave' ? im.down : im.right;
-  if (ok(sprite)) g.drawImage(sprite, rx, ry);
-  if (ok(im.mortar)) g.drawImage(im.mortar, mx, my);
+  const sprite = gray(pose.mode === 'wave' ? im.down : im.right);
+  const mortar = gray(im.mortar);
+  const mallet = gray(im.mallet);
+  if (sprite) g.drawImage(sprite, rx, ry);
+  if (mortar) g.drawImage(mortar, mx, my);
   // 떡이 톡 튄다
   if (pose.impact > 0) {
     const up = Math.round((1 - pose.impact) * 6);
@@ -272,14 +313,14 @@ export function drawRabbitScene(g: CanvasRenderingContext2D, c: number, pose: Ra
     g.fillRect(bowlCx + 2, my - 2 - up, 1, 1);
   }
   handle(g, grip.x, grip.y, head.x, head.y + 3);
-  if (ok(im.mallet)) g.drawImage(im.mallet, head.x - 6, head.y - 3);
+  if (mallet) g.drawImage(mallet, head.x - 6, head.y - 3);
 
   if (pose.mode === 'pound') {
     // 두 손으로 떡메 손잡이를 쥔다
     paw(g, grip.x - 1, grip.y, false);
     paw(g, grip.x + 2, grip.y - 3, false);
   }
-  if (pose.mode === 'look') {
+  if (pose.mode === 'look' || (pose.mode === 'reach' && pose.exclaim > 0)) {
     // 떡메를 절구에 기대 두고, 고개를 들어 연 쪽을 본다 (오른쪽 위)
     const ex = pose.exclaim;
     if (ex > 0) {
@@ -365,58 +406,15 @@ function heart(g: CanvasRenderingContext2D, x: number, y: number) {
   g.fillRect(x, y + 1, 1, 1);
 }
 
-// ───────── 클리어: 화면 아래(달)에서 쑥 올라오는 달토끼 팔 ─────────
-// 마을 토끼와 같은 색·테두리. 논리 화면(1배 px)에 그린다.
+// ───────── 클리어: 달 위 토끼가 화면으로 뻗는 팔 ─────────
+// 토끼 그림과 같은 크기·회색. 논리 화면(1배 px)에 그린다 (달도 1배로 그리므로 크기가 맞는다).
 
-/** 굵은 팔: 갈색 테두리 + 털색, 아래쪽은 그늘색 */
+/** 팔: 회색 테두리 + 털색 (달 위 토끼 크기에 맞는 굵기) */
 export function drawRabbitArm(ctx: CanvasRenderingContext2D, from: { x: number; y: number }, to: { x: number; y: number }) {
-  const P = RABBIT_PAL;
-  const dx = to.x - from.x;
-  const dy = to.y - from.y;
-  const n = Math.max(1, Math.ceil(Math.hypot(dx, dy)));
-  const disc = (r: number, color: string, ox = 0, oy = 0) => {
-    ctx.fillStyle = color;
-    for (let i = 0; i <= n; i++) {
-      const x = Math.round(from.x + (dx * i) / n + ox);
-      const y = Math.round(from.y + (dy * i) / n + oy);
-      ctx.fillRect(x - r, y - r + 1, r * 2 + 1, r * 2 - 1);
-      ctx.fillRect(x - r + 1, y - r, r * 2 - 1, r * 2 + 1);
-    }
-  };
-  disc(6, P.outline);
-  disc(5, P.furShade);
-  disc(4, P.fur, -1, -1);
-  // 팔 위쪽 밝은 결
-  ctx.fillStyle = P.furLight;
-  for (let i = 0; i <= n; i += 2) ctx.fillRect(Math.round(from.x + (dx * i) / n) - 2, Math.round(from.y + (dy * i) / n) - 2, 1, 1);
+  arm(ctx, Math.round(from.x), Math.round(from.y), Math.round(to.x), Math.round(to.y));
 }
 
-/** 손: 펴면 분홍 발바닥 셋, 쥐면 작은 주먹 */
+/** 손: 펴면 발바닥, 쥐면 작은 주먹 */
 export function drawRabbitPaw(ctx: CanvasRenderingContext2D, x: number, y: number, holding: boolean) {
-  const P = RABBIT_PAL;
-  x = Math.round(x);
-  y = Math.round(y);
-  const w = holding ? 9 : 11;
-  const h = holding ? 8 : 9;
-  const x0 = x - Math.floor(w / 2);
-  const y0 = y - Math.floor(h / 2);
-  ctx.fillStyle = P.outline;
-  ctx.fillRect(x0 - 1, y0, w + 2, h);
-  ctx.fillRect(x0, y0 - 1, w, h + 2);
-  ctx.fillStyle = P.fur;
-  ctx.fillRect(x0, y0, w, h);
-  ctx.fillStyle = P.furShade;
-  ctx.fillRect(x0, y0 + h - 2, w, 2);
-  if (holding) {
-    // 쥔 손가락 사이 선
-    ctx.fillStyle = P.outline;
-    ctx.fillRect(x0 + 3, y0, 1, 3);
-    ctx.fillRect(x0 + 6, y0, 1, 3);
-  } else {
-    ctx.fillStyle = P.pink;
-    ctx.fillRect(x0 + 1, y0 + 1, 2, 2);
-    ctx.fillRect(x0 + 4, y0, 3, 2);
-    ctx.fillRect(x0 + 8, y0 + 1, 2, 2);
-    ctx.fillRect(x0 + 3, y0 + 4, 5, 3);
-  }
+  paw(ctx, Math.round(x), Math.round(y), !holding);
 }

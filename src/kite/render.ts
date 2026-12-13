@@ -52,8 +52,6 @@ interface Streak { x: number; y: number; len: number; life: number; speed: numbe
 interface Spark { x: number; y: number; vx: number; vy: number; life: number; color: string; size: number }
 interface Star { x: number; y: number; tw: number; big: boolean }
 interface Meteor { x: number; y: number; life: number; speed: number }
-interface Rock { x: number; y: number; vx: number; vy: number; size: number; spin: number; seed: number }
-interface Ripple { x: number; y: number; age: number }
 
 /** 화면 비율 사각형 (UI 배치용) */
 export interface RatioRect {
@@ -319,9 +317,6 @@ export class Renderer {
   private sparks: Spark[] = [];
   private stars: Star[] = [];
   private meteors: Meteor[] = [];
-  private rocks: Rock[] = [];
-  private ripples: Ripple[] = [];
-  private rippleTimer = 0;
   private lastClock = 0;
   private ridgeCut: HTMLCanvasElement | null = null;
   private moonCanvas = document.createElement('canvas');
@@ -352,9 +347,6 @@ export class Renderer {
   reset() {
     this.sparks = [];
     this.meteors = [];
-    this.rocks = [];
-    this.ripples = [];
-    this.rippleTimer = 0;
     this.streaks = [];
     this.clearKite0 = null;
     this.kiteLag = 0;
@@ -521,7 +513,7 @@ export class Renderer {
     this.drawSky(view);
     this.drawStars(view, sim);
     this.drawSpace(view, dt, sim, clear);
-    this.drawMoon(view, sim.clock);
+    this.drawMoon(view, sim.clock, clear);
     this.drawSunRays(view, sim.clock);
     this.drawSkyClouds(view, sim.clock);
     const frontOff = offset(PARALLAX.front);
@@ -554,8 +546,7 @@ export class Renderer {
     }
     // 화면 아래(달)에서 뻗어 온 달토끼 팔은 연줄 위에 (손이 줄을 감싸 쥔다)
     if (clear?.arm) {
-      drawRabbitArm(this.ctx, clear.arm.from, clear.arm.elbow);
-      drawRabbitArm(this.ctx, clear.arm.elbow, clear.arm.to);
+      drawRabbitArm(this.ctx, clear.arm.from, clear.arm.to);
       drawRabbitPaw(this.ctx, clear.arm.to.x, clear.arm.to.y, clear.arm.holding);
     }
 
@@ -629,15 +620,13 @@ export class Renderer {
     const a = clamp01((m - 560) / 300);
     if (a <= 0) return;
     const { ctx } = this;
-    // 우주(880m~)엔 별이 더 많고 또렷하다. 중력 이상 중엔 별빛이 출렁인다.
+    // 우주(880m~)엔 별이 더 많고 또렷하다
     const shown = Math.round(this.stars.length * (0.35 + 0.65 * a));
-    const sp = sim.phase === 'step2' ? sim.space : null;
-    const wob = sp?.kind === 'gravity' ? spaceRamp(sp) : 0;
     for (let i = 0; i < shown; i++) {
       const s = this.stars[i];
       const tw = 0.55 + 0.45 * Math.sin(sim.clock * (1.6 + (i % 5) * 0.4) + s.tw);
-      const ox = wob ? Math.round(Math.sin(sim.clock * 2.2 + s.y * 0.05) * 2 * wob) : 0;
-      const oy = wob ? Math.round(Math.cos(sim.clock * 1.7 + s.x * 0.05) * 1.5 * wob) : 0;
+      const ox = 0;
+      const oy = 0;
       ctx.fillStyle = `rgba(255,250,235,${(a * tw).toFixed(2)})`;
       ctx.fillRect(s.x + ox, s.y + oy, 1, 1);
       if (s.big && tw > 0.8) {
@@ -650,7 +639,7 @@ export class Renderer {
   /**
    * 우주 풍경. 650m부터 별똥별이 가끔, 860m부터는 밤하늘과 확실히 다른 우주:
    * 은하수 띠, 고리 행성·파란 행성, 천천히 지나가는 인공위성, 잦은 별똥별.
-   * 우주 이벤트 연출: 무중력 = 떠다니는 방울, 소행성 접근 = 지나가는 소행성(게이지 쪽은 피함), 중력 이상 = 퍼지는 중력 파동.
+   * 우주 이벤트 연출: 무중력 = 연 둘레에 떠다니는 방울.
    */
   private drawSpace(m: number, dt: number, sim: Sim, clear: ClearFrame | null) {
     const { ctx, W, H } = this;
@@ -718,42 +707,6 @@ export class Renderer {
     // ── 우주 이벤트 연출 ──
     const sp = sim.phase === 'step2' && sim.altitude >= SPACE.FROM - 20 ? sim.space : null;
     const ramp = sp ? spaceRamp(sp) : 0;
-    // 소행성 접근: 오른쪽 위(게이지 왼쪽)에서 왼쪽 아래로 지나가는 작은 소행성들. 닿아도 아무 일 없다 (연출).
-    if (!paused && sp?.kind === 'asteroid' && ramp > 0 && Math.random() < 2.6 * dt) {
-      const size = 2 + Math.floor(Math.random() * 4);
-      this.rocks.push({ x: safeRight - Math.random() * 40, y: -8 - Math.random() * 20, vx: -(28 + Math.random() * 30), vy: 22 + Math.random() * 26, size, spin: Math.random() * 6, seed: Math.random() * 100 });
-    }
-    for (const r of this.rocks) {
-      if (!paused) {
-        r.x += r.vx * dt;
-        r.y += r.vy * dt;
-        r.spin += dt * 3;
-      }
-      this.drawRock(r);
-    }
-    this.rocks = this.rocks.filter((r) => r.x > -20 && r.y < H + 20);
-
-    // 중력 이상: 화면 곳곳에서 보라빛 중력 파동이 퍼진다
-    if (sp?.kind === 'gravity' && ramp > 0 && !paused) {
-      this.rippleTimer -= dt;
-      if (this.rippleTimer <= 0) {
-        this.rippleTimer = 0.9;
-        this.ripples.push({ x: 30 + Math.random() * (safeRight - 60), y: H * (0.2 + Math.random() * 0.6), age: 0 });
-      }
-    }
-    for (const rp of this.ripples) {
-      if (!paused) rp.age += dt;
-      const rad = rp.age * 46;
-      const a = Math.max(0, 1 - rp.age / 1.6) * 0.55;
-      ctx.fillStyle = `rgba(201,168,240,${a.toFixed(2)})`;
-      for (let i = 0; i < 40; i++) {
-        if (i % 2) continue;
-        const ang = (i / 40) * Math.PI * 2;
-        ctx.fillRect(Math.round(rp.x + Math.cos(ang) * rad), Math.round(rp.y + Math.sin(ang) * rad * 0.6), 1, 1);
-      }
-    }
-    this.ripples = this.ripples.filter((rp) => rp.age < 1.6);
-
     // 무중력: 연 둘레에 작은 방울이 천천히 떠오른다
     if (sp?.kind === 'zeroG' && ramp > 0) {
       for (let i = 0; i < 7; i++) {
@@ -791,32 +744,12 @@ export class Renderer {
     this.meteors = this.meteors.filter((s) => s.life > 0);
   }
 
-  /** 소행성 한 개: 울퉁불퉁한 회갈색 돌 + 밝은 위쪽 + 짧은 꼬리 */
-  private drawRock(r: Rock) {
-    const { ctx } = this;
-    const x = Math.round(r.x);
-    const y = Math.round(r.y);
-    const s = r.size;
-    ctx.fillStyle = 'rgba(255,214,140,0.35)';
-    for (let i = 1; i <= 4; i++) ctx.fillRect(x + i * 2, y - i * 2, 1, 1);
-    for (let dy = -s; dy <= s; dy++) {
-      const bump = Math.round(hash(r.seed + dy) * 1.5);
-      const hw = Math.max(1, Math.round(Math.sqrt(Math.max(0, s * s - dy * dy))) - bump + 1);
-      ctx.fillStyle = dy < -s / 2 ? '#c7b49a' : dy > s / 2 ? '#6e5a4c' : '#9a8470';
-      ctx.fillRect(x - hw, y + dy, hw * 2, 1);
-    }
-    if (s >= 3) {
-      ctx.fillStyle = '#6e5a4c';
-      ctx.fillRect(x + Math.round(Math.sin(r.spin) * (s - 2)), y + Math.round(Math.cos(r.spin) * (s - 2)), 1, 1);
-    }
-  }
-
   /**
-   * 달과 달토끼. 740m 즈음 화면 위에서 들어와 화면 왼쪽(연을 가리지 않는 자리)을 지나 아래로 사라진다.
-   * 860m 즈음 연과 나란해지고, 그때 달토끼가 떡방아를 멈추고 연을 바라본 뒤 손을 흔든다.
+   * 달과 달토끼. 780m 즈음 화면 위에서 내려오기 시작해 1000m에 화면 왼쪽 위(연을 가리지 않는 자리)에 닿는다.
+   * 연이 달에 가까워지면 달토끼가 떡방아를 멈추고 연을 바라본 뒤 손을 흔들고, 클리어 때 날아온 연을 잡는다.
    * 달·토끼는 1배로 그린 뒤 배율 1로 붙인다 (도트가 흐려지지 않게).
    */
-  private drawMoon(m: number, clock: number) {
+  private drawMoon(m: number, clock: number, clear: ClearFrame | null = null) {
     const { ctx, H } = this;
     if (m < MOON_APPEAR) return;
     const moon = moonAt(m, H);
@@ -847,7 +780,7 @@ export class Renderer {
     g.clearRect(0, 0, size, size);
     const c = MOON_ART.r + 1 + MOON_PAD;
     drawMoonDisc(g, c);
-    drawRabbitScene(g, c, rabbitPoseAt(m, clock));
+    drawRabbitScene(g, c, clear ? clear.pose : rabbitPoseAt(m, clock));
     ctx.drawImage(mc, cx - c, cy - c);
   }
 
@@ -860,8 +793,8 @@ export class Renderer {
     }
     if (f.starburst <= 0) return;
     // 별빛이 가운데에서 퍼진다: 둥근 빛 + 사방으로 뻗는 별 줄기 + 반짝이는 별가루
-    const cx = Math.round(W / 2);
-    const cy = Math.round(H * 0.4);
+    const cx = Math.round(f.burstAt.x);
+    const cy = Math.round(f.burstAt.y);
     const t = f.starburst;
     const ease = 1 - Math.pow(1 - t, 3);
     const rad = 10 + ease * 120;
@@ -1322,34 +1255,21 @@ export class Renderer {
     ctx.fillRect(x + 1 + zt.dx, zTop, w - 2, zBot - zTop);
     ctx.fillStyle = P.zoneStripe;
     for (let ly = zTop + 2; ly < zBot - 1; ly += 3) ctx.fillRect(x + 3 + zt.dx, ly, w - 6, 1);
-    if (sp === 'asteroid') {
-      // 좁아짐: 위·아래 가장자리에서 안쪽을 가리키는 작은 주황 화살표
-      ctx.fillStyle = '#f0904e';
-      for (const [yy, dir] of [[zTop - 4, 1], [zBot + 3, -1]] as const) {
-        ctx.fillRect(x + w / 2 - 3, yy, 6, 1);
-        ctx.fillRect(x + w / 2 - 2, yy + dir, 4, 1);
-        ctx.fillRect(x + w / 2 - 1, yy + dir * 2, 2, 1);
+    if (sp === 'zeroG') {
+      // 무중력: 초록 구간 둘레에 하늘색 방울이 몽글몽글 (구간이 떠다닌다는 표시)
+      ctx.fillStyle = 'rgba(200,230,255,0.9)';
+      for (let i = 0; i < 3; i++) {
+        const t = (clock * 0.7 + i / 3) % 1;
+        ctx.fillRect(x + 2 + ((i * 6) % (w - 4)), Math.round(zTop - 2 - t * 6), 2, 2);
+        ctx.fillRect(x + w - 4 - ((i * 5) % (w - 4)), Math.round(zBot + 1 + t * 6), 2, 2);
       }
-    }
-    if (sp === 'gravity') {
-      // 위아래로 오가는 구간: 가장자리에 보라 물결 + 움직이는 쪽 화살표
-      const goingUp = Math.cos((clock * Math.PI * 2) / SPACE.GRAVITY.wavePeriod) > 0;
-      ctx.fillStyle = '#c9a8f0';
-      for (let i = 0; i < w; i += 2) ctx.fillRect(x + i, (goingUp ? zTop - 3 : zBot + 2) + ((i + Math.floor(clock * 8)) % 4 < 2 ? 0 : 1), 1, 1);
-      ctx.fillStyle = '#7d5cc4';
-      const ay = goingUp ? zTop - 7 : zBot + 5;
-      const d = goingUp ? 1 : -1;
-      ctx.fillRect(x + w / 2 - 1, ay, 2, 1);
-      ctx.fillRect(x + w / 2 - 2, ay + d, 4, 1);
-      ctx.fillRect(x + w / 2 - 3, ay + d * 2, 6, 1);
     }
 
     // ── 내 막대: 늘 같은 금색 + 진한 테두리 + 빛 + 빨간 가운데 점 (초록 영역과 확실히 구분) ──
     const b = sim.bar;
     const bt = wind === 'strong' ? tremble(1) : { dx: 0, dy: 0 };
-    const zeroFloat = sp === 'zeroG' ? Math.round(Math.sin(clock * 3) * 1) : 0;
-    const bTop = toY(b.pos + b.size) + bt.dy + zeroFloat;
-    const bBot = toY(b.pos) + bt.dy + zeroFloat;
+    const bTop = toY(b.pos + b.size) + bt.dy;
+    const bBot = toY(b.pos) + bt.dy;
     const bx0 = x + bt.dx;
     const golden = (sim.combo.tier === 'perfect' || sim.combo.tier === 'combo') && Math.floor(clock * 6) % 2 === 0;
     ctx.fillStyle = P.barOutline;

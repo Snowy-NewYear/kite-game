@@ -19,7 +19,7 @@ export interface WindEffect {
   visualStrength: number;
   /** 기본 상승량 배율 */
   climbMult: number;
-  /** 초록 구간이 위아래로 오가는 폭 (중력 이상, 게이지 비율) */
+  /** 초록 구간이 떠다니는 폭 (무중력, 게이지 비율) */
   zoneWave: number;
 }
 
