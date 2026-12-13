@@ -1272,3 +1272,85 @@
   color: var(--indigo);
   font-variant-numeric: tabular-nums;
 }
+
+/* ───── 공방 연 ───── */
+.kite-ws-open {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: -4px;
+  padding: 6px 10px;
+  border: 2px dashed var(--tan);
+  border-radius: 10px;
+  background: #fff8e6;
+  color: var(--brown);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.kite-ws-open.is-on {
+  border: 2px solid #3f8a4c;
+  background: #eef7ea;
+}
+.kite-ws-open img {
+  width: 24px;
+  height: 30px;
+  image-rendering: pixelated;
+}
+.kite-ws-open__icon { font-size: 20px; }
+.kite-ws-open__text { display: grid; min-width: 0; }
+.kite-ws-open__text b { font-weight: 400; font-size: 14px; color: var(--indigo); }
+.kite-ws-open__text small {
+  font-size: 11px;
+  color: var(--brown-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ws-overlay { z-index: 6; }
+.ws-card { gap: 10px; }
+.ws-top { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.ws-big {
+  width: 64px;
+  height: 80px;
+  image-rendering: pixelated;
+  border: 3px solid #8a5a3b;
+  border-radius: 8px;
+  background: #e9dcc4;
+}
+.ws-info { display: grid; gap: 2px; }
+.ws-info b { font-weight: 400; font-size: 17px; color: var(--red); }
+.ws-info small { font-size: 12px; color: var(--brown-soft); }
+.ws-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(62px, 1fr));
+  gap: 6px;
+  max-height: 190px;
+  overflow-y: auto;
+  padding: 2px;
+  overscroll-behavior: contain;
+}
+.ws-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 5px 2px 4px;
+  border: 2px solid #e6d3b0;
+  border-radius: 9px;
+  background: #fff8e6;
+  color: var(--brown);
+  font: inherit;
+  cursor: pointer;
+}
+.ws-item.is-on { border-color: var(--red); box-shadow: 0 0 0 2px #f3c9bf; }
+.ws-item img { width: 32px; height: 40px; image-rendering: pixelated; background: #e9dcc4; border-radius: 4px; }
+.ws-item span { max-width: 100%; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ws-item.is-me span { color: var(--red); }
+.ws-note { margin: 0; font-size: 12px; color: var(--brown-soft); text-align: center; word-break: keep-all; }
+.ws-note:empty { display: none; }
+
+/* 시작 화면 왼쪽 위 '마을로' 버튼 */
+.v-btn--home { font-size: 20px; line-height: 1; }

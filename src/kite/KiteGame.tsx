@@ -164,7 +164,7 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
   kiteRef.current = kite;
   const pickKite = useCallback((k: KiteLook) => {
     setKite(k);
-    saveKiteChoice(k.id);
+    saveKiteChoice(k);
     rendererRef.current?.setKite(k);
   }, []);
   const [popup, setPopup] = useState<Popup | null>(null);
@@ -639,15 +639,22 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
   return (
     <div className="kite-root" onContextMenu={(e) => e.preventDefault()}>
       <header className="kite-hud">
-        <button
-          type="button"
-          className="v-btn v-btn--icon"
-          aria-label={paused ? '계속하기' : '일시정지'}
-          onClick={() => (paused ? resume() : pause())}
-          disabled={!canPause}
-        >
-          {paused ? '▶' : 'Ⅱ'}
-        </button>
+        {/* 날고 있지 않을 땐(시작 화면) 이 자리가 '마을로' 버튼, 날 때는 일시정지 */}
+        {phase === 'idle' ? (
+          <button type="button" className="v-btn v-btn--icon v-btn--home" aria-label="마을로 돌아가기" title="마을로 돌아가기" onClick={backToVillage}>
+            ⌂
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="v-btn v-btn--icon"
+            aria-label={paused ? '계속하기' : '일시정지'}
+            onClick={() => (paused ? resume() : pause())}
+            disabled={!canPause}
+          >
+            {paused ? '▶' : 'Ⅱ'}
+          </button>
+        )}
         <h1 className="kite-title">연날리기</h1>
         <dl className="kite-scores">
           {phase === 'step2' && (
@@ -748,7 +755,7 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
               <button type="button" className="v-btn tut-open" onClick={() => setTutorialOpen(true)}>
                 튜토리얼
               </button>
-              <KitePicker kites={kites} selected={kite.id} onPick={pickKite} />
+              <KitePicker kites={kites} selected={kite} onPick={pickKite} />
               {hud.othersFlying > 0 && <p className="card-stats">지금 {hud.othersFlying}명이 하늘에서 연을 날리고 있어요</p>}
               {stats.playCount > 0 && (
                 <p className="card-stats">
@@ -773,7 +780,7 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
             <div className="v-card">
               <h2 className="card-title">연이 뜨지 못했어요</h2>
               <p className="card-text">
-                {STEP1.TARGET_HITS}번 중 {failHits}번 맞혔어요. 표시가 빨간 칸 안에 들어왔을 때 눌러 보세요!
+                {STEP1.TARGET_HITS}번 중 {failHits}번 맞혔어요. 금색 막대가 초록 칸 안에 들어왔을 때 눌러 보세요!
               </p>
               <div className="card-actions">
                 <button type="button" className="v-btn v-btn--main" onClick={start}>
@@ -828,6 +835,9 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
                 </button>
                 <button type="button" className="v-btn" onClick={start}>
                   처음부터
+                </button>
+                <button type="button" className="v-btn" onClick={backToVillage}>
+                  마을로 돌아가기
                 </button>
               </div>
             </div>
