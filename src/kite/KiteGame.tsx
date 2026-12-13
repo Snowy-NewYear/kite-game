@@ -153,6 +153,7 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
   const [failHits, setFailHits] = useState(0);
   /** STEP 1 표시(커서): React 렌더 없이 매 프레임 위치를 바꾼다 → 타이밍이 부드럽고 정확 */
   const cursorRef = useRef<HTMLDivElement>(null);
+  const zoneRef = useRef<HTMLDivElement>(null);
   const judgeIdRef = useRef(0);
   const [pressed, setPressed] = useState(false);
   const [tapPulse, setTapPulse] = useState(0);
@@ -489,6 +490,10 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
       }
       rendererRef.current?.draw(sim, ghosts);
       if (cursorRef.current) cursorRef.current.style.left = `${sim.timing.cursor * 100}%`;
+      if (zoneRef.current) {
+        const tm = sim.timing;
+        zoneRef.current.classList.toggle('is-hot', Math.abs(tm.cursor - tm.zoneCenter) <= tm.zoneWidth / 2);
+      }
 
       if (sim.phase !== prevPhase) setPhase(sim.phase);
       if (now - lastHud >= HUD_INTERVAL_MS || sim.phase !== prevPhase) {
@@ -677,6 +682,7 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
             >
               <div className="pixel-gauge__track">
                 <div
+                  ref={zoneRef}
                   className="pixel-gauge__zone"
                   style={{ left: `${(hud.zoneCenter - hud.zoneWidth / 2) * 100}%`, width: `${hud.zoneWidth * 100}%` }}
                 />

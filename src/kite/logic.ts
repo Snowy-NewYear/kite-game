@@ -18,6 +18,7 @@ import {
   WIND,
   STEP2,
   CLEAR_SCENE,
+  ALTITUDE_DIFFICULTY,
   SPACE,
   type DifficultyPoint,
   type SpaceKind,
@@ -30,7 +31,8 @@ import type { Bar, FrameInput, Phase, Sim, SimEvent, SpaceState, Zone } from './
 export type Rng = () => number;
 
 /** 연의 화면 기준 위치 (가로·세로 비율) */
-export const KITE_GROUND = { x: 0.36, y: 0.8 };
+/** 시작 자리: 울타리에 걸치지 않고 그 위, 캐릭터 손 앞에 떠 있게 */
+export const KITE_GROUND = { x: 0.37, y: 0.72 };
 export const KITE_STEP1_TOP = { x: 0.42, y: 0.44 };
 export const KITE_SKY = { x: 0.42, y: 0.3 };
 /** 예전 이름 (1000m에서 연 자리). 이제 연은 높이와 관계없이 늘 같은 자리에서 난다. */
@@ -130,6 +132,26 @@ export function difficultyAt(t: number): DifficultyPoint {
     retargetMin: lerp(a.retargetMin, b.retargetMin, k),
     retargetMax: lerp(a.retargetMax, b.retargetMax, k),
     drainBonus: lerp(a.drainBonus, b.drainBonus, k),
+  };
+}
+
+/**
+ * 높이에 따른 난이도 더하기: ALTITUDE_DIFFICULTY.FROM부터 1000m까지 점점
+ * 초록 구간이 빨라지고(속도·방향 전환), 좁아지고, 놓쳤을 때 균형이 더 빨리 준다.
+ */
+export function withAltitude(d: DifficultyPoint, altitude: number): DifficultyPoint {
+  const A = ALTITUDE_DIFFICULTY;
+  const k = clamp((altitude - A.FROM) / (ALTITUDE.MAX - A.FROM), 0, 1);
+  if (k <= 0) return d;
+  const e = k * k * (3 - 2 * k) * 0.5 + k * 0.5; // 처음엔 완만하게, 위로 갈수록 확실히
+  return {
+    ...d,
+    maxSpeed: d.maxSpeed * (1 + (A.SPEED_MULT - 1) * e),
+    accel: d.accel * (1 + (A.ACCEL_MULT - 1) * e),
+    retargetMin: d.retargetMin * (1 - (1 - A.RETARGET_MULT) * e),
+    retargetMax: d.retargetMax * (1 - (1 - A.RETARGET_MULT) * e),
+    zoneSize: Math.max(ENDLESS_RAMP.MIN_SIZE, d.zoneSize + A.SIZE_ADD * e),
+    drainBonus: d.drainBonus + A.DRAIN_ADD * e,
   };
 }
 
@@ -447,7 +469,8 @@ export function stepSim(sim: Sim, rawDt: number, input: FrameInput, rng: Rng = M
 function stepFlight(sim: Sim, dt: number, input: FrameInput, rng: Rng, events: SimEvent[]) {
   const k = sim.kite;
   sim.flightTime += dt;
-  const diff = difficultyAt(sim.flightTime);
+  // 난이도 = 비행 시간에 따른 기본 난이도 + 높이 올라갈수록 조금씩 더 어려워짐
+  const diff = withAltitude(difficultyAt(sim.flightTime), sim.altitude);
 
   // 높은 하늘: 바람이 잦아들고(700m~), 880m부터 우주 (바람 이벤트는 모두 끝나고 다시는 일지 않는다)
   const high = highSky(sim.altitude);

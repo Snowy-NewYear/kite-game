@@ -555,11 +555,22 @@
   box-shadow: 0 0 0 2px var(--g-inner);
 }
 .pixel-gauge__zone {
+  /* STEP 2 캔버스 게이지와 같은 모양: 진한 초록 테두리 + 연두 바탕 + 테두리에서 떨어진 가는 줄무늬 */
   position: absolute;
   top: 0;
   bottom: 0;
-  background: repeating-linear-gradient(90deg, var(--g-zone) 0 5px, var(--g-zone-stripe) 5px 7px);
+  background: var(--g-zone);
   box-shadow: inset 0 0 0 2px var(--g-zone-edge);
+}
+.pixel-gauge__zone::before {
+  content: '';
+  position: absolute;
+  inset: 5px 6px;
+  background: repeating-linear-gradient(90deg, var(--g-zone-stripe) 0 2px, transparent 2px 7px);
+}
+/* 금색 막대가 칸 안에 있을 때 밝아진다 (STEP 2에서 막대가 구간에 걸칠 때와 같은 색) */
+.pixel-gauge__zone.is-hot {
+  background: var(--g-zone-hot);
 }
 .pixel-gauge__bar {
   position: absolute;
@@ -578,8 +589,6 @@
 }
 /* 맞히면 칸은 빨간색 그대로, 표시와 테두리가 금빛으로 반짝인다 (초록은 쓰지 않음) */
 .timing-bar.is-hit { animation: timing-hit 0.4s ease-out; }
-.timing-bar.is-hit .pixel-gauge__zone { background: var(--g-zone-hot); }
-.timing-bar.is-hit .pixel-gauge__bar { box-shadow: 0 0 0 2px #fff; }
 .timing-bar.is-miss { animation: timing-miss 0.3s steps(6); }
 .timing-pips {
   display: inline-flex;
@@ -855,9 +864,10 @@
   0% { transform: translateY(0) rotate(0deg); }
   100% { transform: translateY(110vh) rotate(360deg); }
 }
+/* 맞혔을 때: 게이지 둘레가 잠깐 금빛으로 반짝 (게이지·칸 모양은 그대로) */
 @keyframes timing-hit {
-  0% { box-shadow: 0 0 0 4px var(--gold), inset 0 3px 0 rgba(0, 0, 0, 0.22); }
-  100% { box-shadow: inset 0 3px 0 rgba(0, 0, 0, 0.22); }
+  0% { outline: 3px solid var(--gold); outline-offset: 1px; }
+  100% { outline: 3px solid rgba(255, 232, 168, 0); outline-offset: 4px; }
 }
 @keyframes timing-miss {
   0%, 100% { transform: translateX(0); }

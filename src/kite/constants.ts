@@ -97,6 +97,24 @@ export const DIFFICULTY_CURVE: readonly DifficultyPoint[] = [
   { t: 150, zoneSize: 0.26, maxSpeed: 0.38, accel: 1.08, retargetMin: 0.9, retargetMax: 1.5, drainBonus: 0.14 },
 ];
 
+/**
+ * 높이 올라갈수록 더 어려워지는 정도 (2026-12-13 플레이 피드백). FROM에서 0, 1000m에서 최대.
+ * 시간에 따른 난이도(DIFFICULTY_CURVE) 위에 더해진다. 우주(무중력)도 이 위에서 움직인다.
+ */
+export const ALTITUDE_DIFFICULTY = {
+  FROM: 250,
+  /** 초록 구간 최대 이동 속도 배율 */
+  SPEED_MULT: 1.3,
+  /** 방향 전환 가속도 배율 */
+  ACCEL_MULT: 1.2,
+  /** 목표 지점을 다시 정하는 간격 배율 (작을수록 자주 바뀜) */
+  RETARGET_MULT: 0.85,
+  /** 구간 폭 변화 */
+  SIZE_ADD: -0.025,
+  /** 놓쳤을 때 추가 균형 감소 */
+  DRAIN_ADD: 0.015,
+} as const;
+
 /** 일부만 겹쳤을 때도 drainBonus의 이 비율만큼 더 줄어든다 (어설프게 걸쳐 있는 것도 점점 위험해짐) */
 export const PARTIAL_DRAIN_BONUS_RATIO = 0.5;
 
@@ -215,7 +233,7 @@ export const COMBO = {
 
 export const ALTITUDE = {
   /** 구간에 잘 맞출 때 초당 기본 상승량 (m) */
-  CLIMB_PER_SEC: 8.8,
+  CLIMB_PER_SEC: 9.4,
   /** GOOD(연속 3초) 이상일 때 초당 더해지는 상승량 (m) */
   GOOD_CLIMB_BONUS: 1.0,
   /** 구간을 완전히 놓쳤을 때 초당 하강량 (m) — 오르는 속도보다 느리게 */

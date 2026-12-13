@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { clearScene, grabPoint, MOON, moonAt } from './clearScene';
-import { poundAt, rabbitPoseAt, RABBIT_STAGES } from './moonScene';
+import { poundAt, RABBIT_SHOULDER, rabbitPoseAt, RABBIT_STAGES } from './moonScene';
 import { ALTITUDE, CLEAR_SCENE, COMBO, COUNTDOWN_DURATION, GAME, SPACE, STEP1, WIND } from './constants';
 import { cardFor, chipFor } from './gameEvents';
 import { ICON_KEYS } from './eventIcons';
@@ -8,6 +8,8 @@ import {
   bonusFor,
   climbRateFor,
   climbTarget,
+  withAltitude,
+  difficultyAt,
   createSim,
   heightMeters,
   devJumpTo,
@@ -293,6 +295,20 @@ describe('강풍 때 연 움직임', () => {
     expect(storm.x).toBeGreaterThan(calm.x * 3);
     expect(storm.x).toBeGreaterThan(0.12);
     expect(storm.rot).toBeGreaterThan(calm.rot * 2);
+  });
+});
+
+describe('높이에 따른 난이도', () => {
+  it('높이 올라갈수록 초록 구간이 빨라지고 좁아지며, 놓쳤을 때 균형도 더 빨리 준다', () => {
+    const base = difficultyAt(60);
+    expect(withAltitude(base, 100)).toEqual(base);
+    const mid = withAltitude(base, 600);
+    const top = withAltitude(base, 990);
+    expect(mid.maxSpeed).toBeGreaterThan(base.maxSpeed);
+    expect(top.maxSpeed).toBeGreaterThan(mid.maxSpeed);
+    expect(top.zoneSize).toBeLessThan(base.zoneSize);
+    expect(top.drainBonus).toBeGreaterThan(base.drainBonus);
+    expect(top.retargetMax).toBeLessThan(base.retargetMax);
   });
 });
 
@@ -673,6 +689,13 @@ describe('달토끼', () => {
     expect(look.exclaim).toBeGreaterThan(0.9);
     expect(rabbitPoseAt(S.WAVE + 5, 0).mode).toBe('wave');
     expect(rabbitPoseAt(900, 0).mode).toBe('pound');
+  });
+
+  it('뻗는 팔은 토끼 몸통(그림 아래쪽 26줄 언저리)에서 나온다 — 머리·볼 높이가 아님', () => {
+    // 토끼 그림의 머리는 1~23줄, 몸통은 24~31줄
+    const spriteRow = RABBIT_SHOULDER.y - (30 - 31);
+    expect(spriteRow).toBeGreaterThanOrEqual(24);
+    expect(spriteRow).toBeLessThanOrEqual(29);
   });
 
   it('달은 800m 즈음 화면 위에서 내려와 1000m에 화면 왼쪽 위에 머물고, 연을 가리지 않는다', () => {

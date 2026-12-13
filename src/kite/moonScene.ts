@@ -268,8 +268,11 @@ export function rabbitPoseAt(m: number, clock: number): RabbitPose {
 const FEET_Y = 30;
 const RABBIT_X = -36;
 const MORTAR_X = -6;
-/** 달 중심 기준 토끼 앞어깨 (클리어 때 화면에서 뻗는 팔이 시작되는 곳) */
-export const RABBIT_SHOULDER = { x: RABBIT_X + 24, y: FEET_Y - 31 + 20 } as const;
+/**
+ * 달 중심 기준 토끼 앞어깨 (클리어 때 화면에서 뻗는 팔이 시작되는 곳).
+ * 토끼 그림(32×32)은 머리가 크고 몸통은 아래쪽(26~31줄)에 작게 있으므로, 몸통 앞쪽 윗부분에서 팔이 나온다.
+ */
+export const RABBIT_SHOULDER = { x: RABBIT_X + 20, y: FEET_Y - 31 + 26 } as const;
 
 /** 토끼·절구·떡메를 달 캔버스에 그린다 */
 export function drawRabbitScene(g: CanvasRenderingContext2D, c: number, pose: RabbitPose) {
@@ -296,7 +299,8 @@ export function drawRabbitScene(g: CanvasRenderingContext2D, c: number, pose: Ra
     x: Math.round(headDown.x + (headUp.x - headDown.x) * lift + arc),
     y: Math.round(headDown.y + (headUp.y - headDown.y) * lift),
   };
-  const grip = pose.mode === 'pound' ? { x: rx + 25, y: ry + 22 - Math.round(lift * 3) } : { x: rx + 30, y: ry + 6 };
+  // 떡방아 중엔 두 손이 손잡이를 쥐고, 손을 놓으면 떡메는 절구 안에 비스듬히 세워 둔다 (토끼 쪽에 기대지 않게)
+  const grip = pose.mode === 'pound' ? { x: rx + 25, y: ry + 22 - Math.round(lift * 3) } : { x: bowlCx + 10, y: my - 18 };
 
   // 그리는 순서: 토끼 → 절구 → 떡메 손잡이 → 떡메 머리 → 손 (손이 손잡이를 감싸 쥔다)
   const sprite = gray(pose.mode === 'wave' ? im.down : im.right);
@@ -337,8 +341,9 @@ export function drawRabbitScene(g: CanvasRenderingContext2D, c: number, pose: Ra
     // 반갑게 손 흔들기: 오른손을 머리 옆으로 들고 좌우로
     const w = Math.sin(pose.wave * 9);
     const px = rx + 28 + Math.round(w * 1.5);
-    const py = ry + 13 - Math.round(Math.abs(w));
-    arm(g, rx + 26, ry + 21, px, py + 3);
+    const py = ry + 16 - Math.round(Math.abs(w));
+    // 앞을 본 토끼의 오른쪽 어깨(몸통 위 오른쪽)에서 팔을 들어 흔든다
+    arm(g, rx + 22, ry + 26, px, py + 3);
     paw(g, px, py, true);
     // 하트가 몽글몽글
     for (let i = 0; i < 2; i++) {
