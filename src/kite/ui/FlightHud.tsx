@@ -27,6 +27,8 @@ export interface EventCardState {
   top: number;
   /** 가로 가운데 (무대 너비 비율) — 게이지를 뺀 영역의 가운데 */
   left: number;
+  /** 떠 있는 시간 (ms) — 나타났다 사라지는 애니메이션 길이 */
+  ms: number;
 }
 
 interface Props {
@@ -85,7 +87,7 @@ export default function FlightHud({ card, chip, popup, ghosts, streak, combo, sh
           key={card.id}
           className={`event-card event-card--${card.info.tone}`}
           // 가운데 기준으로 좌우 여백 8px씩: 화면 왼쪽 끝이나 게이지에 닿지 않게
-          style={{ top: `${card.top * 100}%`, left: `${card.left * 100}%`, maxWidth: `calc(${card.left * 200}% - 16px)` }}
+          style={{ top: `${card.top * 100}%`, left: `${card.left * 100}%`, maxWidth: `calc(${card.left * 200}% - 16px)`, animationDuration: `${card.ms}ms` }}
           role="alert"
         >
           <img className="event-card__icon" src={eventIconUrl(card.info.icon)} alt="" />

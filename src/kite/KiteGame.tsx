@@ -234,10 +234,11 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
     }
     cardBusyRef.current = true;
     const id = ++cardIdRef.current;
-    setCard({ id, info, ...pickCardSlot(rendererRef.current?.uiLayout() ?? null) });
+    const ms = cardQueueRef.current.length ? CARD_MS_QUEUED : CARD_MS;
+    setCard({ id, info, ms, ...pickCardSlot(rendererRef.current?.uiLayout() ?? null) });
     later(() => {
       if (cardIdRef.current === id) showNextCard();
-    }, cardQueueRef.current.length ? CARD_MS_QUEUED : CARD_MS);
+    }, ms);
   }, [later]);
   const queueCard = useCallback(
     (info: EventInfo) => {
