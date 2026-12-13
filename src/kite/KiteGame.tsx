@@ -299,6 +299,13 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
     setPhase('countdown');
   }, [resetTransient]);
 
+  /** 처음 화면(게임 방법·연 고르기)으로 돌아가기. 하던 판은 기록하지 않는다. */
+  const goHome = useCallback(() => {
+    resetToIdle(simRef.current);
+    resetTransient();
+    setPhase('idle');
+  }, [resetTransient]);
+
   const backToVillage = useCallback(() => {
     resetToIdle(simRef.current);
     resetTransient();
@@ -794,6 +801,9 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
                 <button type="button" className="v-btn v-btn--main" onClick={start}>
                   재도전
                 </button>
+                <button type="button" className="v-btn" onClick={goHome}>
+                  처음으로
+                </button>
                 <button type="button" className="v-btn" onClick={backToVillage}>
                   마을로
                 </button>
@@ -803,7 +813,7 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
         )}
 
         {phase === 'result' && outcome && (
-          <ResultCard outcome={outcome} best={best} onRetry={start} onVillage={backToVillage} onRanking={() => setRankingOpen(true)} />
+          <ResultCard outcome={outcome} best={best} onRetry={start} onHome={goHome} onVillage={backToVillage} onRanking={() => setRankingOpen(true)} />
         )}
 
         {tutorialOpen && (
@@ -848,8 +858,8 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
                 <button type="button" className="v-btn v-btn--main" onClick={resume}>
                   계속
                 </button>
-                <button type="button" className="v-btn" onClick={start}>
-                  재시작
+                <button type="button" className="v-btn" onClick={goHome}>
+                  처음으로
                 </button>
                 <button type="button" className="v-btn" onClick={backToVillage}>
                   마을로

@@ -6,6 +6,8 @@ interface Props {
   outcome: GameOutcome;
   best: number;
   onRetry: () => void;
+  /** 처음 화면(게임 방법·연 고르기)으로 */
+  onHome: () => void;
   onVillage: () => void;
   onRanking: () => void;
 }
@@ -43,7 +45,7 @@ const HEADINGS = {
   crash: '연이 떨어졌어요!',
 } as const;
 
-export default function ResultCard({ outcome, best, onRetry, onVillage, onRanking }: Props) {
+export default function ResultCard({ outcome, best, onRetry, onHome, onVillage, onRanking }: Props) {
   const { height, flightTime, isNewBest, title, isNewTitle, next, maxCombo, reason, cleared } = outcome;
   return (
     <div className="overlay">
@@ -90,7 +92,10 @@ export default function ResultCard({ outcome, best, onRetry, onVillage, onRankin
           <button type="button" className="v-btn v-btn--main" onClick={onRetry}>
             재도전
           </button>
-          <div className="card-actions--row">
+          <div className="card-actions--row card-actions--three">
+            <button type="button" className="v-btn" onClick={onHome}>
+              처음으로
+            </button>
             <button type="button" className="v-btn" onClick={onRanking}>
               랭킹
             </button>

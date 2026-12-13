@@ -1539,3 +1539,7 @@
 .overlay--top .card-actions { flex-direction: row; }
 .overlay--top .card-actions .v-btn { flex: 1; }
 .fail-count { text-align: center; }
+
+/* 결과 화면 아래 버튼 셋(처음으로·랭킹·마을로)은 한 줄에 */
+.card-actions .card-actions--row.card-actions--three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.card-actions--three .v-btn { min-width: 0; padding-left: 4px; padding-right: 4px; white-space: nowrap; }
