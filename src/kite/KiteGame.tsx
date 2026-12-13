@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { kiteAudio } from './audio';
-import { ALTITUDE, CLEAR_SCENE, COUNTDOWN_DURATION, MULTI, STEP1, VIBRATION } from './constants';
+import { CLEAR_SCENE, COUNTDOWN_DURATION, MULTI, STEP1, VIBRATION } from './constants';
 import { kiteBgm } from './bgm';
 import { GlobalRanking } from './ranking';
 import { readPlayerAnimal } from './village';
@@ -28,6 +28,7 @@ import FlightHud, { type EventCardState, type GhostTag, type Popup } from './ui/
 import ResultCard from './ui/ResultCard';
 import SettingsToggles from './ui/SettingsToggles';
 import DevAltitude from './ui/DevAltitude';
+import Tutorial from './ui/Tutorial';
 import './kite.css';
 
 export type KiteGameResult = GameOutcome;
@@ -92,8 +93,6 @@ const EMPTY_HUD: Hud = {
   othersFlying: 0,
 };
 const HUD_INTERVAL_MS = 50;
-/** 콤보 보너스 (m, 설명 문구용) */
-const BONUS = ALTITUDE.PERFECT_BONUS;
 const POPUP_MS = 1100;
 /** 이벤트 안내 카드가 떠 있는 시간 (뒤에 기다리는 카드가 있으면 조금 짧게) */
 const CARD_MS = 1800;
@@ -174,12 +173,15 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
   const cardQueueRef = useRef<EventInfo[]>([]);
   const cardBusyRef = useRef(false);
   const cardIdRef = useRef(0);
+  /** 이벤트별로 안내 카드가 떴던 자리 — 그 뒤 상태 칩도 같은 자리에 띄운다 */
+  const slotRef = useRef<{ key: string; top: number; left: number } | null>(null);
   const roomRef = useRef<SkyRoom | null>(null);
 
   // 랭킹: 전체 기록(공유 저장소) + 지금 마을(접속 중인 사람)
   const rankingRef = useRef<GlobalRanking | null>(null);
   const [, setRankTick] = useState(0);
   const [rankingOpen, setRankingOpen] = useState(false);
+  const [tutorialOpen, setTutorialOpen] = useState(false);
   useEffect(() => {
     const r = new GlobalRanking(() => setRankTick((n) => n + 1));
     rankingRef.current = r;
@@ -236,7 +238,9 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
     cardBusyRef.current = true;
     const id = ++cardIdRef.current;
     const ms = cardQueueRef.current.length ? CARD_MS_QUEUED : CARD_MS;
-    setCard({ id, info, ms, ...pickCardSlot(rendererRef.current?.uiLayout() ?? null) });
+    const slot = pickCardSlot(rendererRef.current?.uiLayout() ?? null);
+    slotRef.current = { key: info.key, ...slot };
+    setCard({ id, info, ms, ...slot });
     later(() => {
       if (cardIdRef.current === id) showNextCard();
     }, ms);
@@ -281,6 +285,7 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
     setCard(null);
     cardQueueRef.current = [];
     cardBusyRef.current = false;
+    slotRef.current = null;
     rendererRef.current?.reset();
     setHud((h) => ({ ...EMPTY_HUD, othersFlying: h.othersFlying }));
   }, [clearTimers, releaseAllInput]);
@@ -628,6 +633,8 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
   const streakAt = { right: 1 - gaugeLeft + 0.01, top: layout ? layout.gauge.y0 + 0.012 : 0.1 };
   const judgeAt = { left: 0.5, top: 0.86 };
   const clearMessage = phase === 'clear' && hud.phaseTime >= CLEAR_SCENE.BANNER;
+  // 상태 칩: 그 이벤트의 안내 카드가 떴던 자리 (카드 없이 시작된 경우엔 지금 비어 있는 가운데 자리)
+  const chipAt = hud.chip && slotRef.current?.key === hud.chip.key ? slotRef.current : pickCardSlot(layout);
 
   return (
     <div className="kite-root" onContextMenu={(e) => e.preventDefault()}>
@@ -706,10 +713,10 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
           <FlightHud
             card={card}
             chip={hud.chip}
+            chipAt={chipAt}
             popup={popup}
             ghosts={hud.ghosts}
             streak={hud.streak}
-            combo={hud.combo}
             showStreak={!showHint}
             streakAt={streakAt}
             judgeAt={judgeAt}
@@ -737,15 +744,10 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
             <div className="v-card">
               <p className="card-eyebrow">눈꽃마을 연날리기 마당</p>
               <h2 className="card-title">연날리기</h2>
-              <ol className="howto">
-                <li>
-                  <b>STEP 1</b> 좌우로 오가는 금색 막대가 초록 칸에 들어올 때 버튼을 눌러요. {STEP1.TARGET_HITS}번 맞히면 연이 떠요. 빗나가면 한 칸 내려가요.
-                </li>
-                <li>
-                  <b>STEP 2</b> 버튼을 누르면 금색 막대가 오르고, 떼면 내려가요. 움직이는 초록 구간에 막대를 맞추면 연이 높이 오르고, 오래 놓치면 균형이 닳아 떨어져요.
-                </li>
-                <li>3분 동안 가장 높이 올라간 높이가 기록! 880m부터는 우주, 1000m에 닿으면 달토끼를 만나요. PERFECT가 이어질수록 보너스 {BONUS[0]}m → {BONUS[1]}m → … 최대 {BONUS[BONUS.length - 1]}m!</li>
-              </ol>
+              <p className="card-text">버튼 하나로 연을 띄우고, 3분 안에 1000m 달까지 날려 보세요!</p>
+              <button type="button" className="v-btn tut-open" onClick={() => setTutorialOpen(true)}>
+                튜토리얼
+              </button>
               <KitePicker kites={kites} selected={kite.id} onPick={pickKite} />
               {hud.othersFlying > 0 && <p className="card-stats">지금 {hud.othersFlying}명이 하늘에서 연을 날리고 있어요</p>}
               {stats.playCount > 0 && (
@@ -788,6 +790,8 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
         {phase === 'result' && outcome && (
           <ResultCard outcome={outcome} best={best} onRetry={start} onVillage={backToVillage} onRanking={() => setRankingOpen(true)} />
         )}
+
+        {tutorialOpen && <Tutorial onClose={() => setTutorialOpen(false)} />}
 
         {rankingOpen && (
           <RankingPanel
