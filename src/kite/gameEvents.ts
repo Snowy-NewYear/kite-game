@@ -38,8 +38,8 @@ export function spaceInfo(kind: SpaceKind): EventInfo | null {
 
 /** 높은 하늘 알림 (한 판에 한 번씩) */
 const SKY_INFO: Partial<Record<SimEvent, EventInfo>> = {
-  calmSky: { key: 'calmSky', icon: 'calm', label: '고요한 하늘', hint: '바람이 점점 잦아들어요', tone: 'special' },
-  moonRabbit: { key: 'moonRabbit', icon: 'moon', label: '달토끼', hint: '달에서 달토끼가 떡방아를 찧어요', tone: 'special' },
+  calmSky: { key: 'calmSky', icon: 'calm', label: '고요한 하늘', hint: '바람이 잦아들어요!', tone: 'special' },
+  moonRabbit: { key: 'moonRabbit', icon: 'moon', label: '달토끼', hint: '달토끼 발견!', tone: 'special' },
 };
 
 /**
@@ -68,7 +68,7 @@ export function chipFor(sim: Sim): ChipInfo | null {
     const info = spaceInfo(sp.kind)!;
     const st = SPACE.STAGES.find((s) => s.kind === sp.kind)!;
     const left = Math.max(0, Math.ceil(st.to - sim.altitude));
-    return { ...info, remain: `${left}m 남음`, pending: spaceRamp(sp) <= 0 };
+    return { ...info, remain: `달까지 ${left}m`, pending: spaceRamp(sp) <= 0 };
   }
   const w = sim.windEvent;
   if (w.kind === 'normal' || w.stage === 'calm') return null;

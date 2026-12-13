@@ -26,22 +26,22 @@ const game = (height: number, extra: Partial<GameSummary> = {}): GameSummary => 
 
 describe('칭호 (최고 높이 기준)', () => {
   it.each([
-    [0, '연과 아직 어색한 사이'],
-    [29, '연과 아직 어색한 사이'],
-    [30, '연날리기 새싹'],
-    [99, '연날리기 새싹'],
-    [100, '동네 연날리기 어린이'],
-    [200, '한옥마을 연날리기 고수'],
-    [300, '바람을 다스리는 자'],
+    [0, '연 초보'],
+    [29, '연 초보'],
+    [30, '새싹 연잡이'],
+    [99, '새싹 연잡이'],
+    [100, '골목대장'],
+    [200, '마을 고수'],
+    [300, '바람술사'],
     [500, '하늘의 지배자'],
     [999, '하늘의 지배자'],
-    [1000, '달토끼를 만난 연날리기 장인'],
+    [1000, '달토끼의 친구'],
   ])('%sm → %s', (m, name) => {
     expect(titleFor(m).name).toBe(name);
   });
 
   it('다음 칭호까지 남은 높이', () => {
-    expect(nextTitle(250)).toEqual({ title: expect.objectContaining({ name: '바람을 다스리는 자' }), remaining: 50 });
+    expect(nextTitle(250)).toEqual({ title: expect.objectContaining({ name: '바람술사' }), remaining: 50 });
     expect(nextTitle(1000)).toBeNull();
     expect(formatMeters(132.9)).toBe('132m');
   });
@@ -52,7 +52,7 @@ describe('누적 기록', () => {
     const a = applyGame(createStats(), game(230, { maxCombo: 2, bestStreak: 16, flightTime: 40.2 }));
     expect(a.isNewBest).toBe(true);
     expect(a.height).toBe(230);
-    expect(a.title.name).toBe('한옥마을 연날리기 고수');
+    expect(a.title.name).toBe('마을 고수');
     expect(a.isNewTitle).toBe(true);
     expect(a.stats).toMatchObject({ bestHeight: 230, totalFlightTime: 40.2, playCount: 1, bestCombo: 2 });
     expect('pouches' in a.stats).toBe(false);

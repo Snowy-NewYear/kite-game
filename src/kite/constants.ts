@@ -174,25 +174,25 @@ export const WIND = {
   KINDS: {
     // 순풍: 막대가 차분하고 느긋해지며 구간이 조금 넓어짐
     tailwind: {
-      label: '순풍', unlockAt: 5, weight: 3, duration: [5, 7], warn: true, hint: '초록 구간이 넓어지고 연이 잘 올라가요!',
+      label: '순풍', unlockAt: 5, weight: 3, duration: [5, 7], warn: true, hint: '초록 구간이 넓어져요!',
       barPush: 0, barJitter: 0, barDamping: 2.2, barAccelMult: 0.75, barSpeedMult: 0.7, zoneShake: 0,
       zoneSizeAdd: 0.04, drainMult: 0.75, visualStrength: 0.3, climbMult: 1.3,
     },
     // 강풍: 내 노란 막대가 아래위로 마구 흔들림 → 흔들림을 버티며 구간에 붙어 있어야 함. 연도 크게 휘청인다.
     strong: {
-      label: '강풍', unlockAt: 12, weight: 3, duration: [3.5, 5], warn: true, hint: '내 막대가 마구 흔들려요!',
+      label: '강풍', unlockAt: 12, weight: 3, duration: [3.5, 5], warn: true, hint: '내 막대가 흔들려요!',
       barPush: 0, barJitter: 3.4, barDamping: 0, barAccelMult: 1, barSpeedMult: 1, zoneShake: 0,
       zoneSizeAdd: 0, drainMult: 1, visualStrength: 1, climbMult: 1,
     },
     // 역풍: 막대가 무거워짐 (무게추) → 조금 더 오래 눌러야 함
     headwind: {
-      label: '역풍', unlockAt: 22, weight: 2, duration: [3.5, 5], warn: true, hint: '내 막대가 아래로 쭉 밀려요!',
+      label: '역풍', unlockAt: 22, weight: 2, duration: [3.5, 5], warn: true, hint: '내 막대가 아래로 밀려요!',
       barPush: -0.7, barJitter: 0, barDamping: 0, barAccelMult: 1, barSpeedMult: 1, zoneShake: 0,
       zoneSizeAdd: 0, drainMult: 1, visualStrength: 0.6, climbMult: 1,
     },
     // 돌풍: 초록 기준 구간이 아래위로 흔들림 → 흔들리는 구간을 따라가야 함 (내 막대는 그대로)
     gust: {
-      label: '돌풍', unlockAt: 30, weight: 2, duration: [3, 4.5], warn: true, hint: '초록 구간이 마구 흔들려요!',
+      label: '돌풍', unlockAt: 30, weight: 2, duration: [3, 4.5], warn: true, hint: '초록 구간이 흔들려요!',
       barPush: 0, barJitter: 0, barDamping: 0, barAccelMult: 1, barSpeedMult: 1, zoneShake: 0.08,
       zoneSizeAdd: 0, drainMult: 1, visualStrength: 0.8, climbMult: 1,
     },
@@ -304,7 +304,7 @@ export type SpaceKind = 'none' | 'zeroG';
 export const SPACE = {
   FROM: 880,
   STAGES: [
-    { kind: 'zeroG', from: 880, to: 1000, label: '무중력', hint: '초록 구간이 둥실둥실 떠다녀요!' },
+    { kind: 'zeroG', from: 880, to: 1000, label: '무중력', hint: '초록 구간이 둥둥!' },
   ] as ReadonlyArray<{ kind: Exclude<SpaceKind, 'none'>; from: number; to: number; label: string; hint: string }>,
   /** 예고 시간 (초) */
   DELAY: 1.3,

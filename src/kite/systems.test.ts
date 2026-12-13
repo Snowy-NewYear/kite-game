@@ -634,7 +634,7 @@ describe('이벤트 안내 카드·상태 칩', () => {
     sim.space.kind = 'zeroG';
     const sp = cardFor('spaceEvent', sim)!;
     expect(sp.label).toBe('무중력');
-    expect(sp.hint).toBe('초록 구간이 둥실둥실 떠다녀요!');
+    expect(sp.hint).toBe('초록 구간이 둥둥!');
     expect(sp.tone).toBe('special');
     expect(cardFor('moonRabbit', sim)!.tone).toBe('special');
     expect(cardFor('perfect', sim)).toBeNull();
@@ -650,7 +650,7 @@ describe('이벤트 안내 카드·상태 칩', () => {
     expect(chipFor(sim)!.remain).toBe('3.5초');
     sim.space = { kind: 'zeroG', time: 3, prev: 'none', reached: 1, seed: 0 };
     sim.altitude = 893.4;
-    expect(chipFor(sim)!.remain).toBe('107m 남음');
+    expect(chipFor(sim)!.remain).toBe('달까지 107m');
   });
 
   it('바람은 모두 예고 시간을 둔다 (안내가 뜬 직후가 아니라 잠시 뒤에 효과 시작)', () => {

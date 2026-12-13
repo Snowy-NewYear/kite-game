@@ -39,8 +39,8 @@ export default function KitePicker({ kites, selected, onPick }: Props) {
       <button type="button" className={`kite-ws-open${wsPicked ? ' is-on' : ''}`} onClick={() => setGalleryOpen(true)}>
         {wsPicked ? <img src={selThumb} alt="" draggable={false} /> : <span className="kite-ws-open__icon" aria-hidden>🪁</span>}
         <span className="kite-ws-open__text">
-          <b>공방 연</b>
-          <small>{wsPicked ? `${selected.name} · 바꾸기` : '연 디자인 공방에서 만든 연 고르기'}</small>
+          <b>{wsPicked ? selected.name : '공방 연 고르기'}</b>
+          {wsPicked && <small>· 변경</small>}
         </span>
       </button>
       {galleryOpen && (
@@ -75,21 +75,19 @@ function WorkshopGallery({ selected, onPick, onClose }: { selected: string; onPi
   }, [selected]);
   const thumbs = useMemo(() => (list ?? []).map((k) => toThumb(workshopLook(k).sprite)), [list]);
   const pick = list?.[cur];
-  const users = list?.filter((k) => k.by === 'user').length ?? 0;
-  const hasMine = list?.some((k) => k.by === 'me') ?? false;
   return (
     <div className="overlay ws-overlay" role="dialog" aria-modal="true" aria-label="공방 연 고르기">
       <div className="v-card ws-card">
         <h2 className="card-title">공방 연</h2>
         {!list ? (
-          <p className="card-text">연을 불러오는 중이에요…</p>
+          <p className="card-text">불러오는 중…</p>
         ) : (
           <>
             <div className="ws-top">
               {pick && <img className="ws-big" src={thumbs[cur]} alt="" draggable={false} />}
               <div className="ws-info">
                 <b>{pick?.name}</b>
-                <small>{pick?.by === 'me' ? '내가 공방에서 만든 연' : pick?.by === 'user' ? '마을 사람이 만든 연' : '마을 주민의 연'}</small>
+                <small>{pick?.by === 'me' ? '내 연' : pick?.by === 'user' ? '친구의 연' : '주민의 연'}</small>
               </div>
             </div>
             <div className="ws-grid" role="radiogroup" aria-label="공방에서 만든 연">
@@ -107,10 +105,7 @@ function WorkshopGallery({ selected, onPick, onClose }: { selected: string; onPi
                 </button>
               ))}
             </div>
-            <p className="ws-note">
-              {hasMine ? '' : '마을 연 공방에서 연을 만들면 여기에 내 연도 나와요. '}
-              {users > 0 ? `마을 사람 연 ${users}개를 함께 보여 줘요.` : ''}
-            </p>
+            <p className="ws-note">공방에서 만든 연을 사용할 수 있어요.</p>
           </>
         )}
         <div className="card-actions card-actions--row">
@@ -118,7 +113,7 @@ function WorkshopGallery({ selected, onPick, onClose }: { selected: string; onPi
             닫기
           </button>
           <button type="button" className="v-btn v-btn--main" disabled={!pick} onClick={() => pick && onPick(pick)}>
-            이 연으로 날리기
+            선택
           </button>
         </div>
       </div>

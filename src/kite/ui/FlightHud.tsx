@@ -69,7 +69,7 @@ export default function FlightHud({ card, chip, chipAt, popup, ghosts, streak, s
         >
           <span className="ghost-tag__name">{g.name}</span>
           <span className="ghost-tag__time">
-            {g.edge === 'top' ? '▲ ' : g.edge === 'bottom' ? '▼ ' : ''}
+            · {g.edge === 'top' ? '▲' : g.edge === 'bottom' ? '▼' : ''}
             {g.meters}m
           </span>
         </div>
@@ -105,7 +105,7 @@ export default function FlightHud({ card, chip, chipAt, popup, ghosts, streak, s
 
       {showStreak && streak >= 0.3 && (
         <div className="streak-tag" style={{ right: `${streakAt.right * 100}%`, top: `${streakAt.top * 100}%` }} aria-hidden>
-          연속 <b>{streak.toFixed(1)}초</b>
+          <b>{streak.toFixed(1)}초</b>
         </div>
       )}
 

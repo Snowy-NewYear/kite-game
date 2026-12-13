@@ -10,7 +10,7 @@ function KiteOnly() {
   // 맵 안이면 맵으로 돌아가고, 주소로 바로 열었으면 안내만 띄운다
   const handleReturnToVillage = () => {
     if (exitToVillage()) return;
-    setToast('마을은 눈꽃마을 화면에서 열어 주세요');
+    setToast('마을 화면에서 이용해 주세요.');
     window.setTimeout(() => setToast(null), 1800);
   };
   return (

@@ -340,9 +340,9 @@ export function lanternAlt(l: Lantern, clock: number): number {
 
 /** 연날리기 마당 가게: 마당 좌표 x(가게 가운데)와 응원 한마디 */
 export const SHOP_CHEERS: ReadonlyArray<{ who: string; x: number; lines: readonly string[] }> = [
-  { who: '소', x: 95, lines: ['군고구마 먹고 힘내요~', '연 날리기 딱 좋은 날!'] },
-  { who: '강아지', x: 185, lines: ['우리 가게 연이라 튼튼해요~', '높이높이 날려 봐요! 멍!'] },
-  { who: '양', x: 275, lines: ['내가 그린 연, 하늘까지~', '실 꽉 잡아~ 메에~'] },
+  { who: '소', x: 95, lines: ['고구마 먹고 힘내!', '연 날리기 좋은 날~'] },
+  { who: '강아지', x: 185, lines: ['튼튼한 연이라구!', '달까지 가자! 멍!'] },
+  { who: '양', x: 275, lines: ['내가 그린 연이야~', '실 꽉 잡아! 메에~'] },
 ];
 /** 한 명이 말하는 시간 (s). 소 → 강아지 → 양 순서로 돌아간다 */
 export const CHEER_TURN = 2.4;

@@ -11,7 +11,7 @@
 
 import { Camera, PARALLAX, SCREENS_PER_100M } from './camera';
 import { clearScene, KITE_ANCHOR_DY, MOON, MOON_APPEAR, moonAt, type ClearFrame } from './clearScene';
-import { CLEAR_SCENE, SPACE } from './constants';
+import { CLEAR_SCENE, SPACE, STEP1 } from './constants';
 import { eventIcon, type EventIconKey } from './eventIcons';
 import { drawMoonDisc, drawRabbitPaw, drawRabbitScene, MOON_ART, MOON_PAD, moonCanvasSize, moonImages, rabbitPoseAt } from './moonScene';
 import { composeKiteZone, loadKiteZone, TOP_PAD, ZONE_H, ZONE_STAIRS_X, ZONE_STAND_Y, ZONE_W, ZONE_WALL_Y, type KiteZoneArt } from './kiteZone';
@@ -522,7 +522,7 @@ export class Renderer {
 
     // 내 캐릭터 (마을 동물) + 얼레
     const charTop = L.feetY - 32 + frontOff;
-    const hand = { x: L.charX + 26, y: charTop + 18 };
+    const hand = cryTime(sim) >= 0 ? { x: L.charX + 36, y: charTop + 28 } : { x: L.charX + 26, y: charTop + 18 };
     if (charTop < H) this.drawPlayer(sim, L.charX, charTop);
     this.drawMagpies(view, sim.clock);
     this.drawLanterns(view, sim.clock);
@@ -589,11 +589,104 @@ export class Renderer {
 
   private drawPlayer(sim: Sim, x: number, top: number) {
     const { ctx, art } = this;
+    const cry = cryTime(sim);
+    if (cry >= 0) {
+      // 얼레는 손에서 놓쳐 발 앞 땅바닥에 (눈물이 가려지지 않게 먼저 그린다)
+      if (ready(art.reel)) ctx.drawImage(art.reel, x + 31, top + 32 - art.reel.height);
+      this.drawCrying(x, top, cry);
+      return;
+    }
     // 연을 띄우는 동안에는 제자리 달리기, 평소엔 서 있기
     const running = sim.phase === 'step1' || sim.phase === 'launch' || sim.phase === 'countdown';
     const frame = running ? this.animal.walk[Math.floor(sim.clock * 8) % 4] : this.animal.idle;
     if (ready(frame)) ctx.drawImage(frame, x, top);
     if (ready(art.reel)) ctx.drawImage(art.reel, x + 22, top + 16);
+  }
+
+  /** 'ㅠㅠ' 말풍선: 흰 풍선 안에 파란 ㅠ 두 개, 눈물 부분이 아래로 늘어났다 줄었다 */
+  private drawCryBubble(x: number, y: number, t: number) {
+    const { ctx } = this;
+    const w = 19;
+    const h = 11;
+    ctx.fillStyle = '#2e1d14';
+    ctx.fillRect(x + 1, y, w - 2, 1);
+    ctx.fillRect(x + 1, y + h - 1, w - 2, 1);
+    ctx.fillRect(x, y + 1, 1, h - 2);
+    ctx.fillRect(x + w - 1, y + 1, 1, h - 2);
+    ctx.fillRect(x + 3, y + h, 3, 1);
+    ctx.fillRect(x + 3, y + h + 1, 1, 1);
+    ctx.fillStyle = '#fffaf0';
+    ctx.fillRect(x + 1, y + 1, w - 2, h - 2);
+    ctx.fillRect(x + 4, y + h - 1, 2, 1);
+    const drip = Math.floor(t * 3) % 2;
+    for (const gx of [x + 3, x + 11]) {
+      ctx.fillStyle = '#2e1d14';
+      ctx.fillRect(gx, y + 3, 5, 1);
+      ctx.fillStyle = CRY_TEAR;
+      ctx.fillRect(gx + 1, y + 4, 1, 3 + drip);
+      ctx.fillRect(gx + 3, y + 4, 1, 3 + (1 - drip));
+    }
+  }
+
+  /**
+   * 연 띄우기 실패: 내 캐릭터가 엉엉 운다.
+   * 어깨가 들썩이고(1px 위아래), 눈을 질끈 감고, 눈물 줄기가 볼을 타고 흐르며
+   * 눈물방울이 앞뒤로 톡톡 튀어 발밑에 작은 웅덩이가 생긴다.
+   */
+  private drawCrying(x: number, top: number, t: number) {
+    const { ctx } = this;
+    const eye = CRY_EYES[this.animalId];
+    // 흐느낌: 1.1초마다 0.7초 동안 들썩
+    const sobbing = t % 1.1 < 0.7;
+    const dy = sobbing && Math.floor(t * 9) % 2 === 1 ? -1 : 0;
+    const y0 = top + dy;
+    const frame = this.animal.idle;
+    if (ready(frame)) ctx.drawImage(frame, x, y0);
+    const ex = x + eye.x;
+    const ey = y0 + eye.y;
+    // 눈 감기: 동그란 눈을 지우고 눈꼬리가 처진 감은 눈
+    ctx.fillStyle = eye.skin;
+    ctx.fillRect(ex, ey, 2, 3);
+    ctx.fillStyle = '#3b2418';
+    ctx.fillRect(ex - 1, ey + 2, 1, 1);
+    ctx.fillRect(ex, ey + 1, 2, 1);
+    // 볼을 타고 흐르는 눈물 줄기 (점점 길어진다)
+    const len = Math.min(5, 1 + Math.floor(t * 4));
+    const wob = Math.floor(t * 6) % 2;
+    ctx.fillStyle = CRY_TEAR;
+    ctx.fillRect(ex, ey + 3, 2, len);
+    ctx.fillRect(ex + (wob ? 1 : 0), ey + 3 + len, 2, 2);
+    ctx.fillStyle = CRY_TEAR_HI;
+    ctx.fillRect(ex, ey + 3 + ((Math.floor(t * 10) % Math.max(1, len))), 1, 1);
+    // 튀는 눈물방울: 0.16초마다 하나, 앞뒤 번갈아 포물선
+    const feet = top + 31;
+    const gap = 0.16;
+    const first = Math.max(0, Math.floor((t - 1.2) / gap));
+    for (let k = first; k * gap <= t; k++) {
+      const age = t - k * gap;
+      const vx = (k % 2 ? 1 : -0.7) * (16 + (k * 7) % 12);
+      const vy = -26 - ((k * 5) % 10);
+      const px = Math.round(ex + 1 + vx * age);
+      const py = Math.round(ey + 2 + vy * age + 70 * age * age);
+      if (py > feet) continue;
+      ctx.fillStyle = CRY_TEAR;
+      ctx.fillRect(px, py, 2, 2);
+      ctx.fillRect(px, py + 2, 1, 1);
+      ctx.fillStyle = CRY_TEAR_HI;
+      ctx.fillRect(px, py, 1, 1);
+    }
+    // 머리 위 'ㅠㅠ' 말풍선 (들썩임에 맞춰 살짝 흔들린다)
+    this.drawCryBubble(x + 14, y0 - 15 + (sobbing ? 0 : -1), t);
+    // 발밑 눈물 웅덩이
+    const pw = Math.min(16, Math.floor(t * 5));
+    if (pw >= 2) {
+      const cx = x + 18;
+      ctx.fillStyle = 'rgba(111,198,242,0.75)';
+      ctx.fillRect(cx - (pw >> 1), feet + 1, pw, 1);
+      ctx.fillRect(cx - (pw >> 1) + 1, feet + 2, Math.max(0, pw - 2), 1);
+      ctx.fillStyle = CRY_TEAR_HI;
+      ctx.fillRect(cx - (pw >> 1) + 2, feet + 1, Math.min(3, pw - 2), 1);
+    }
   }
 
   private drawSky(m: number) {
@@ -1363,4 +1456,31 @@ export class Renderer {
     const slide = Math.round(Math.pow(1 - appear, 3) * 68);
     this.ctx.drawImage(gc, r.x - pad * S + slide, r.y - padTop * S, gw * S, gh * S);
   }
+}
+
+// ───────── 연 띄우기 실패: 우는 캐릭터 ─────────
+
+/** 마을 캐릭터(32×32, 오른쪽 보기) 눈 위치(2×3)와 눈 둘레 피부색 */
+const CRY_EYES: Record<AnimalId, { x: number; y: number; skin: string }> = {
+  chicken: { x: 21, y: 12, skin: '#fff8ec' },
+  cow: { x: 22, y: 15, skin: '#fff9f0' },
+  dog: { x: 21, y: 16, skin: '#f8d396' },
+  dragon: { x: 21, y: 13, skin: '#afd2ee' },
+  horse: { x: 20, y: 13, skin: '#e8b078' },
+  monkey: { x: 23, y: 16, skin: '#ffe8cf' },
+  mouse: { x: 22, y: 15, skin: '#d9d8df' },
+  pig: { x: 22, y: 15, skin: '#ffd2d3' },
+  rabbit: { x: 22, y: 16, skin: '#f7dfc8' },
+  sheep: { x: 23, y: 12, skin: '#ffe9e8' },
+  snake: { x: 21, y: 14, skin: '#cde8b2' },
+  tiger: { x: 21, y: 15, skin: '#ffc34c' },
+};
+const CRY_TEAR = '#4fb4ee';
+const CRY_TEAR_HI = '#e6f7ff';
+/** 연이 떨어지기 시작하고 0.5초 뒤부터 우는 시간(초). 울지 않을 땐 -1 */
+const CRY_DELAY = 0.5;
+function cryTime(sim: Sim): number {
+  if (sim.phase === 'drop') return sim.phaseTime >= CRY_DELAY ? sim.phaseTime - CRY_DELAY : -1;
+  if (sim.phase === 'fail') return STEP1.DROP_ANIM - CRY_DELAY + sim.phaseTime;
+  return -1;
 }

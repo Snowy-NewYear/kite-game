@@ -38,9 +38,9 @@ function Confetti() {
 }
 
 const HEADINGS = {
-  clear: '1000m 클리어! 달토끼에게 연을 선물했어요',
+  clear: '1000m 달성!',
   timeup: '시간 종료!',
-  crash: '연이 떨어졌어요',
+  crash: '연이 떨어졌어요!',
 } as const;
 
 export default function ResultCard({ outcome, best, onRetry, onVillage, onRanking }: Props) {
@@ -50,10 +50,10 @@ export default function ResultCard({ outcome, best, onRetry, onVillage, onRankin
       {(isNewBest || cleared) && <Confetti />}
       <div className={`v-card result-card${isNewBest || cleared ? ' is-best' : ''}`}>
         <h2 className="card-title">{HEADINGS[reason ?? 'crash']}</h2>
-        {isNewBest && <p className="new-best">최고 기록 갱신!</p>}
+        {isNewBest && <p className="new-best">신기록!</p>}
 
         <div className="title-badge">
-          <span className="title-badge__label">{isNewTitle ? '새 칭호 획득' : '칭호'}</span>
+          <span className="title-badge__label">{isNewTitle ? '새 칭호!' : '칭호'}</span>
           <b>{title.name}</b>
         </div>
 
@@ -63,7 +63,7 @@ export default function ResultCard({ outcome, best, onRetry, onVillage, onRankin
             <dd className="result-big">{formatMeters(height)}</dd>
           </div>
           <div>
-            <dt>내 최고 기록</dt>
+            <dt>개인 최고</dt>
             <dd>{formatMeters(best)}</dd>
           </div>
           <div>
@@ -79,23 +79,23 @@ export default function ResultCard({ outcome, best, onRetry, onVillage, onRankin
         <p className="next-title">
           {next ? (
             <>
-              <b>{next.title.name}</b>까지 {next.remaining}m 더!
+              <b>{next.title.name}</b>까지 {next.remaining}m!
             </>
           ) : (
-            '가장 높은 칭호를 얻었어요!'
+            '최고 칭호 달성!'
           )}
         </p>
 
         <div className="card-actions">
           <button type="button" className="v-btn v-btn--main" onClick={onRetry}>
-            다시 도전하기
+            재도전
           </button>
           <div className="card-actions--row">
             <button type="button" className="v-btn" onClick={onRanking}>
               랭킹
             </button>
             <button type="button" className="v-btn" onClick={onVillage}>
-              마을로 돌아가기
+              마을로
             </button>
           </div>
         </div>
