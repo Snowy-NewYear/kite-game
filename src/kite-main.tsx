@@ -2,8 +2,12 @@
 import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { KiteGame } from './kite';
-import { exitToVillage } from './village';
+import { kiteBgm } from './kite/bgm';
+import { askMusic, exitToVillage } from './village';
 import './app.css';
+
+// 연날리기 음악이 나오기 시작하면 마을 음악은 쉬게 한다 (두 곡이 겹치지 않게)
+kiteBgm.onFirstPlay = () => askMusic((on) => kiteBgm.setVillageOn(on));
 
 function KiteOnly() {
   const [toast, setToast] = useState<string | null>(null);
