@@ -5,11 +5,16 @@ import { KITE_MUSIC_URL } from './village';
 
 const VOLUME = 0.32;
 
-class KiteBgm {
+export class KiteBgm {
   private el: HTMLAudioElement | null = null;
   private enabled = true;
   private hidden = false;
   private wanted = false;
+  private villageOn = true;
+  private announced = false;
+
+  /** 음악이 처음 나올 때 한 번 불린다 (맵에 마을 음악을 쉬어 달라고 알리는 데 쓴다) */
+  onFirstPlay: (() => void) | null = null;
 
   private audio(): HTMLAudioElement {
     if (!this.el) {
@@ -32,15 +37,28 @@ class KiteBgm {
     this.sync();
   }
 
+  /** 마을 설정에서 배경음을 켜 두었는지. 꺼 두었으면 연날리기 음악도 나오지 않는다 */
+  setVillageOn(on: boolean) {
+    this.villageOn = on;
+    this.sync();
+  }
+
   setHidden(hidden: boolean) {
     this.hidden = hidden;
     this.sync();
   }
 
   private sync() {
-    const play = this.wanted && this.enabled && !this.hidden;
-    if (play) this.audio().play().catch(() => {});
-    else this.el?.pause();
+    const play = this.wanted && this.enabled && this.villageOn && !this.hidden;
+    if (!play) {
+      this.el?.pause();
+      return;
+    }
+    this.audio().play().catch(() => {});
+    if (!this.announced) {
+      this.announced = true;
+      this.onFirstPlay?.();
+    }
   }
 
   dispose() {
