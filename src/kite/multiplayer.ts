@@ -4,6 +4,7 @@
 
 import { MULTI } from './constants';
 import type { Phase } from './types';
+import { rankRows } from './ranking';
 
 /** 다른 사람에게 보내는 내 연 상태 (작게, 숫자만) */
 export interface KitePresence {
@@ -24,6 +25,8 @@ export interface VillageRow {
   peer: string;
   name: string;
   best: number;
+  /** 1000m 가장 빠른 도달 시간 (초, 없으면 0) */
+  clearTime: number;
   me: boolean;
 }
 
@@ -132,11 +135,14 @@ export class SkyRoom {
 
   private lastBest = -1;
 
-  /** 내 최고 높이 알리기 (지금 마을 랭킹용). 바뀐 경우에만 보낸다. */
-  publishBest(best: number) {
-    if (!this.room || best === this.lastBest) return;
+  private lastFast = -1;
+
+  /** 내 최고 높이·1000m 가장 빠른 도달 시간 알리기 (지금 마을 랭킹용). 바뀐 경우에만 보낸다. */
+  publishBest(best: number, fastestClear = 0) {
+    if (!this.room || (best === this.lastBest && fastestClear === this.lastFast)) return;
     this.lastBest = best;
-    this.room.presence({ best: Math.max(0, Math.floor(best)) }).catch(() => {});
+    this.lastFast = fastestClear;
+    this.room.presence({ best: Math.max(0, Math.floor(best)), fast: Math.max(0, fastestClear) }).catch(() => {});
   }
 
   /** 지금 마을에 있는 사람들 (나 포함), 최고 높이 순 */
@@ -153,10 +159,13 @@ export class SkyRoom {
       seen.add(key);
       const b = p.presence.best;
       const best = typeof b === 'number' && Number.isFinite(b) ? Math.max(0, Math.min(2000, Math.floor(b))) : 0;
+      const f = p.presence.fast;
+      const clearTime = best >= 1000 && typeof f === 'number' && Number.isFinite(f) && f > 0 ? f : 0;
       const name = (p.by && this.names.get(p.by)) || (p.sameTab ? '나' : '마을 친구');
-      rows.push({ peer: p.peer, name, best, me: p.sameTab });
+      rows.push({ peer: p.peer, name, best, clearTime, me: p.sameTab });
     }
-    return rows.sort((a, b) => b.best - a.best);
+    // 1000m 도달자는 빠른 순, 그다음 높이 순 (전체 랭킹과 같은 규칙)
+    return rankRows(rows.map((r) => ({ ...r, height: r.best, cleared: r.best >= 1000 })));
   }
 
   /** 내 연 상태 보내기 (null = 지금 날지 않음). 바뀐 경우에만 보낸다. */

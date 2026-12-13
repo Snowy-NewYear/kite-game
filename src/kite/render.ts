@@ -13,7 +13,7 @@ import { Camera, PARALLAX, SCREENS_PER_100M } from './camera';
 import { clearScene, KITE_ANCHOR_DY, MOON, MOON_APPEAR, moonAt, type ClearFrame } from './clearScene';
 import { CLEAR_SCENE, SPACE } from './constants';
 import { eventIcon, type EventIconKey } from './eventIcons';
-import { drawMoonDisc, drawRabbitArm, drawRabbitPaw, drawRabbitScene, MOON_ART, MOON_PAD, moonCanvasSize, moonImages, rabbitPoseAt } from './moonScene';
+import { drawMoonDisc, drawRabbitPaw, drawRabbitScene, MOON_ART, MOON_PAD, moonCanvasSize, moonImages, rabbitPoseAt } from './moonScene';
 import { composeKiteZone, loadKiteZone, TOP_PAD, ZONE_H, ZONE_STAIRS_X, ZONE_STAND_Y, ZONE_W, ZONE_WALL_Y, type KiteZoneArt } from './kiteZone';
 import { highSky, spaceRamp, zoneCenterNow } from './logic';
 import {
@@ -544,11 +544,8 @@ export class Renderer {
       this.drawRibbons(sim, kx, ky, kScale, kRot);
       this.drawKite(kx, ky, kRot, kScale);
     }
-    // 화면 아래(달)에서 뻗어 온 달토끼 팔은 연줄 위에 (손이 줄을 감싸 쥔다)
-    if (clear?.arm) {
-      drawRabbitArm(this.ctx, clear.arm.from, clear.arm.to);
-      drawRabbitPaw(this.ctx, clear.arm.to.x, clear.arm.to.y, clear.arm.holding);
-    }
+    // 연을 쥔·안은 토끼 앞발은 연 위에 그린다 (손이 줄·연을 감싸 쥔다)
+    if (clear) for (const p of clear.paws) drawRabbitPaw(this.ctx, p.x, p.y, true);
 
     this.drawSnow(dt, sim, view);
     this.drawWind(dt, sim, view);
@@ -1044,18 +1041,18 @@ export class Renderer {
     const ax = kx;
     const ay = ky + Math.round(KITE_ANCHOR_DY * scale);
     if (clear) {
-      // 클리어: 연 가운데에서 곧게 내려오는 연줄. 토끼가 쥔 뒤에는 연 → 손끝(팽팽) → 저 아래 내 얼레
+      // 클리어: 토끼가 받기 전엔 연 → 저 아래 내 얼레. 받은 뒤엔 내 연줄을 놓아 줘서 연에 짧은 줄만 달랑 흔들린다.
       ctx.fillStyle = V.string;
-      let fx = ax;
-      let fy = ay;
-      const grip = clear.arm?.holding ? clear.arm.to : null;
-      if (grip) {
-        const g = grip;
-        const n1 = Math.max(2, Math.ceil(Math.hypot(g.x - ax, g.y - ay)));
-        for (let i = 0; i <= n1; i++) ctx.fillRect(Math.round(ax + ((g.x - ax) * i) / n1), Math.round(ay + ((g.y - ay) * i) / n1), 1, 1);
-        fx = g.x;
-        fy = g.y;
+      if (clear.released) {
+        const len = Math.round(16 * scale);
+        for (let i = 0; i <= len; i++) {
+          const sway = Math.sin(sim.clock * 3 + i * 0.25) * (i / len) * 3;
+          ctx.fillRect(Math.round(ax + sway), ay + i, 1, 1);
+        }
+        return;
       }
+      const fx = ax;
+      const fy = ay;
       const ex = fx - 10;
       const ey = H + 8;
       const mx = fx + 4;

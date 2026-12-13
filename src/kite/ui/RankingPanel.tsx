@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { VillageRow } from '../multiplayer';
-import type { RankingStatus, RankRow } from '../ranking';
+import { formatClearTime, type RankingStatus, type RankRow } from '../ranking';
 import { formatMeters } from '../storage';
 
 interface Props {
@@ -12,13 +12,13 @@ interface Props {
   onClose: () => void;
 }
 
-/** 최고 높이 랭킹: 전체 기록 / 지금 마을에 접속한 사람 */
+/** 랭킹: 1000m에 닿은 사람은 도달 시간이 빠른 순, 나머지는 최고 높이 순. 전체 기록 / 지금 마을에 접속한 사람 */
 export default function RankingPanel({ globalRows, globalStatus, villageRows, myBest, onClose }: Props) {
   const [tab, setTab] = useState<'all' | 'here'>('all');
   const rows =
     tab === 'all'
-      ? globalRows.map((r) => ({ key: r.id, name: r.name, height: r.height, me: r.me, cleared: r.cleared }))
-      : villageRows.map((r) => ({ key: r.peer, name: r.name, height: r.best, me: r.me, cleared: r.best >= 1000 }));
+      ? globalRows.map((r) => ({ key: r.id, name: r.name, height: r.height, me: r.me, cleared: r.cleared, clearTime: r.clearTime }))
+      : villageRows.map((r) => ({ key: r.peer, name: r.name, height: r.best, me: r.me, cleared: r.best >= 1000, clearTime: r.clearTime }));
 
   let note = '';
   if (tab === 'all') {
@@ -31,9 +31,10 @@ export default function RankingPanel({ globalRows, globalStatus, villageRows, my
   }
 
   return (
-    <div className="overlay" role="dialog" aria-modal="true" aria-label="최고 높이 랭킹">
+    <div className="overlay" role="dialog" aria-modal="true" aria-label="랭킹">
       <div className="v-card ranking">
-        <h2 className="card-title">최고 높이 랭킹</h2>
+        <h2 className="card-title">랭킹</h2>
+        <p className="ranking__rule">1000m에 닿은 사람은 빠른 순서, 나머지는 높이 순서예요</p>
         <div className="ranking__tabs" role="tablist">
           <button type="button" role="tab" aria-selected={tab === 'all'} className={tab === 'all' ? 'is-on' : ''} onClick={() => setTab('all')}>
             전체 기록
@@ -51,9 +52,15 @@ export default function RankingPanel({ globalRows, globalStatus, villageRows, my
                   {r.name}
                   {r.me && <small> (나)</small>}
                 </span>
-                <span className="ranking__h">
-                  {r.cleared && <i title="1000m 클리어">🌕</i>}
-                  {formatMeters(r.height)}
+                <span className={`ranking__h${r.cleared ? ' is-clear' : ''}`}>
+                  {r.cleared ? (
+                    <>
+                      <i title="1000m 도달">🌕</i>
+                      {r.clearTime > 0 ? formatClearTime(r.clearTime) : '1000m'}
+                    </>
+                  ) : (
+                    formatMeters(r.height)
+                  )}
                 </span>
               </li>
             ))}

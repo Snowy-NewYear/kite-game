@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { clearScene, grabPoint, MOON, moonAt } from './clearScene';
-import { poundAt, RABBIT_SHOULDER, rabbitPoseAt, RABBIT_STAGES } from './moonScene';
+import { clearScene, handPoint, MOON, moonAt } from './clearScene';
+import { poundAt, RABBIT_HAND, rabbitPoseAt, RABBIT_STAGES } from './moonScene';
 import { ALTITUDE, CLEAR_SCENE, COMBO, COUNTDOWN_DURATION, GAME, SPACE, STEP1, WIND } from './constants';
 import { cardFor, chipFor } from './gameEvents';
 import { ICON_KEYS } from './eventIcons';
@@ -691,11 +691,12 @@ describe('달토끼', () => {
     expect(rabbitPoseAt(900, 0).mode).toBe('pound');
   });
 
-  it('뻗는 팔은 토끼 몸통(그림 아래쪽 26줄 언저리)에서 나온다 — 머리·볼 높이가 아님', () => {
-    // 토끼 그림의 머리는 1~23줄, 몸통은 24~31줄
-    const spriteRow = RABBIT_SHOULDER.y - (30 - 31);
-    expect(spriteRow).toBeGreaterThanOrEqual(24);
-    expect(spriteRow).toBeLessThanOrEqual(29);
+  it('연을 받는 앞발은 토끼 몸통 앞(그림 22줄 언저리), 토끼는 절구 오른쪽(연 쪽)에 선다', () => {
+    // 토끼 그림의 머리는 1~23줄, 몸통은 24~31줄. 달 중심 기준 발은 +30
+    const spriteRow = RABBIT_HAND.y - (30 - 31);
+    expect(spriteRow).toBeGreaterThanOrEqual(20);
+    expect(spriteRow).toBeLessThanOrEqual(27);
+    expect(RABBIT_HAND.x).toBeGreaterThan(0);
   });
 
   it('달은 800m 즈음 화면 위에서 내려와 1000m에 화면 왼쪽 위에 머물고, 연을 가리지 않는다', () => {
@@ -719,37 +720,35 @@ describe('1000m 클리어 연출', () => {
   const kite0 = { x: KITE_SKY.x * 320, y: KITE_SKY.y * H };
   const at = (t: number) => clearScene(t, H, kite0, 3.3);
 
-  it('반짝·알아챔(!) → 연이 달 옆까지 날아오름 → 팔을 뻗어 연줄을 덥석 → 품에 안음 → 별빛 → 문구 순서', () => {
-    expect(at(0.1).flash).toBeGreaterThan(0);
-    expect(at(0.5).pose.exclaim).toBeGreaterThan(0.9);
-    expect(at(0.5).arm).toBeNull();
-    // 연이 마지막 자리에서 달 옆(토끼가 잡을 곳 위)까지 올라온다
-    const grab = grabPoint(H);
+  it('알아챔(!) → 연이 토끼 앞발까지 둥실 → 받아 쥠(내 연줄은 놓음) → 품에 안음 → 별빛 → 문구, 팔을 길게 뻗지 않는다', () => {
+    expect(at(0.3).pose.exclaim).toBeGreaterThan(0.9);
+    expect(at(0.3).paws).toHaveLength(0);
+    // 1000m에서 토끼 앞발은 연 바로 가까이에 있다
+    const hand = handPoint(H);
+    expect(Math.hypot(hand.x - kite0.x, hand.y - kite0.y)).toBeLessThan(80);
+    // 연이 앞발 바로 위까지 올라온다
     const up = at(CLEAR_SCENE.KITE_UP);
-    expect(up.kite.y).toBeLessThan(kite0.y - 20);
-    expect(Math.abs(up.kite.x - grab.x)).toBeLessThan(20);
-    expect(up.kite.y).toBeLessThan(grab.y);
-    // 팔을 뻗는다 (토끼 어깨에서 시작, 짧은 팔)
-    const reach = at((CLEAR_SCENE.ARM_IN + CLEAR_SCENE.GRAB) / 2);
-    expect(reach.arm?.holding).toBe(false);
-    const armLen = Math.hypot(grab.x - reach.arm!.from.x, grab.y - reach.arm!.from.y);
-    expect(armLen).toBeLessThan(40);
-    // 쥔 순간: 손이 연 바로 아래 연줄 위
+    expect(Math.abs(up.kite.x - hand.x)).toBeLessThan(10);
+    expect(up.kite.y).toBeLessThan(hand.y);
+    expect(hand.y - up.kite.y).toBeLessThan(40);
+    expect(up.released).toBe(false);
+    // 받는 순간: 앞발 하나가 연줄을 쥐고, 내 연줄은 놓는다
     const g = at(CLEAR_SCENE.GRAB + 0.01);
-    expect(g.arm?.holding).toBe(true);
-    expect(g.arm!.to.y).toBeGreaterThan(g.kite.y);
-    // 품에 안는다: 연이 토끼 쪽으로 와서 작아지고, 깡충
+    expect(g.released).toBe(true);
+    expect(g.paws).toHaveLength(1);
+    expect(Math.hypot(g.paws[0].x - hand.x, g.paws[0].y - hand.y)).toBeLessThan(4);
+    // 품에 안는다: 앞을 보며, 연은 작아져 배 앞에, 두 앞발로
     const held = at(CLEAR_SCENE.PULL_END + 0.2);
     expect(held.pose.mode).toBe('hold');
     expect(held.kite.scale).toBeLessThan(0.7);
-    expect(held.kite.visible).toBe(true);
-    // 잠깐 고요한 뒤 별빛, 그다음 문구
+    expect(held.paws).toHaveLength(2);
+    // 잠깐 고요한 뒤 별빛, 그다음 문구. 화면 전체 번쩍임은 쓰지 않는다
+    expect(at(0.1).flash).toBe(0);
     expect(at((CLEAR_SCENE.PULL_END + CLEAR_SCENE.STARBURST) / 2).starburst).toBe(0);
     expect(at(CLEAR_SCENE.STARBURST + 0.5).starburst).toBeGreaterThan(0);
     expect(at(CLEAR_SCENE.BANNER - 0.05).banner).toBe(0);
     const end = at(CLEAR_SCENE.END);
     expect(end.banner).toBe(1);
-    expect(end.space).toBe(1);
     expect(CLEAR_SCENE.END).toBe(GAME.CLEAR_ANIM);
   });
 

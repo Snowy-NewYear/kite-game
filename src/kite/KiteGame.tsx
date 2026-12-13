@@ -317,8 +317,8 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
         bestStreak: sim.combo.bestStreak,
         reason: sim.endReason,
       });
-      if (launched) void rankingRef.current?.submit(result.height, result.cleared);
-      roomRef.current?.publishBest(result.stats.bestHeight);
+      if (launched) void rankingRef.current?.submit(result.height, result.cleared, result.cleared ? sim.flightTime : 0);
+      roomRef.current?.publishBest(result.stats.bestHeight, result.stats.fastestClear);
       statsRef.current = result.stats;
       repo.save(result.stats);
       setStats(result.stats);
@@ -490,7 +490,7 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
       if (room && now - lastSend >= MULTI.SEND_INTERVAL_MS) {
         lastSend = now;
         room.publish(presenceFor(sim.phase, sim.kite, sim.altitude, sim.flightTime));
-        room.publishBest(statsRef.current.bestHeight);
+        room.publishBest(statsRef.current.bestHeight, statsRef.current.fastestClear);
         ghosts = room.others();
       }
       rendererRef.current?.draw(sim, ghosts);
