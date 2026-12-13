@@ -52,7 +52,7 @@ export const STEP2 = {
   /** 일부만 겹쳤을 때 겹치지 않은 비율만큼의 초당 감소량 */
   BALANCE_PARTIAL_DRAIN: 0.1,
   /** 전혀 겹치지 않을 때 초당 감소량 (난이도 보너스가 더해짐) */
-  BALANCE_DRAIN: 0.26,
+  BALANCE_DRAIN: 0.22,
   /** 시작 직후 균형이 줄지 않는 유예 시간 */
   GRACE_TIME: 1.5,
 
@@ -88,12 +88,13 @@ export interface DifficultyPoint {
 //   0초 3.8초 → 30초 2.6초 → 60초 2.1초 → 90초 1.7초 → 150초 1.4초
 export const DIFFICULTY_CURVE: readonly DifficultyPoint[] = [
   // 3분 안에 사람이 1000m에 닿을 수 있도록 (2026-12-04) 전체적으로 낮춤: 구간 더 넓고 느리게, 놓쳤을 때 덜 줄게
+  // 2026-12-13: 일반 플레이어도 3분을 버티며 800m 언저리까지 갈 수 있게, 놓쳤을 때 균형이 덜 줄도록 다시 낮춤
   { t: 0, zoneSize: 0.36, maxSpeed: 0.1, accel: 0.3, retargetMin: 2.4, retargetMax: 3.2, drainBonus: 0 },
-  { t: 15, zoneSize: 0.35, maxSpeed: 0.15, accel: 0.42, retargetMin: 2.0, retargetMax: 2.8, drainBonus: 0.03 },
-  { t: 30, zoneSize: 0.33, maxSpeed: 0.22, accel: 0.62, retargetMin: 1.6, retargetMax: 2.4, drainBonus: 0.07 },
-  { t: 60, zoneSize: 0.29, maxSpeed: 0.29, accel: 0.82, retargetMin: 1.2, retargetMax: 1.9, drainBonus: 0.13 },
-  { t: 90, zoneSize: 0.26, maxSpeed: 0.35, accel: 1.0, retargetMin: 1.0, retargetMax: 1.6, drainBonus: 0.19 },
-  { t: 150, zoneSize: 0.23, maxSpeed: 0.44, accel: 1.2, retargetMin: 0.8, retargetMax: 1.4, drainBonus: 0.27 },
+  { t: 15, zoneSize: 0.35, maxSpeed: 0.15, accel: 0.42, retargetMin: 2.0, retargetMax: 2.8, drainBonus: 0.02 },
+  { t: 30, zoneSize: 0.33, maxSpeed: 0.21, accel: 0.6, retargetMin: 1.6, retargetMax: 2.4, drainBonus: 0.04 },
+  { t: 60, zoneSize: 0.3, maxSpeed: 0.27, accel: 0.78, retargetMin: 1.3, retargetMax: 2.0, drainBonus: 0.07 },
+  { t: 90, zoneSize: 0.28, maxSpeed: 0.32, accel: 0.92, retargetMin: 1.1, retargetMax: 1.7, drainBonus: 0.1 },
+  { t: 150, zoneSize: 0.26, maxSpeed: 0.38, accel: 1.08, retargetMin: 0.9, retargetMax: 1.5, drainBonus: 0.14 },
 ];
 
 /** 일부만 겹쳤을 때도 drainBonus의 이 비율만큼 더 줄어든다 (어설프게 걸쳐 있는 것도 점점 위험해짐) */
@@ -133,6 +134,8 @@ export interface WindKindConfig {
   drainMult: number;
   /** 연출용 바람 세기 0~1 (눈발·연줄·흔들림) */
   visualStrength: number;
+  /** 기본 상승량 배율 (순풍만 1보다 큼) */
+  climbMult: number;
 }
 
 export const WIND = {
@@ -141,8 +144,8 @@ export const WIND = {
   /** 이벤트가 끝난 뒤 다음 이벤트까지의 간격 (겹치지 않음) */
   GAP_MIN: 3.5,
   GAP_MAX: 7,
-  /** 강풍·역풍·돌풍 경고 시간 */
-  WARNING_TIME: 2,
+  /** 예고 시간: 안내가 뜬 뒤 이 시간이 지나야 실제 효과가 시작된다 (모든 바람 공통) */
+  WARNING_TIME: 1.6,
   /** '일반 바람'(이벤트 없음)이 뽑힐 가중치: 초반엔 높고 점점 낮아짐 */
   NORMAL_WEIGHT_START: 3,
   NORMAL_WEIGHT_END: 0.5,
@@ -153,27 +156,27 @@ export const WIND = {
   KINDS: {
     // 순풍: 막대가 차분하고 느긋해지며 구간이 조금 넓어짐
     tailwind: {
-      label: '순풍', unlockAt: 5, weight: 3, duration: [5, 7], warn: false, hint: '막대가 부드러워요',
+      label: '순풍', unlockAt: 5, weight: 3, duration: [5, 7], warn: true, hint: '초록 구간이 넓어지고 연이 잘 올라가요!',
       barPush: 0, barJitter: 0, barDamping: 2.2, barAccelMult: 0.75, barSpeedMult: 0.7, zoneShake: 0,
-      zoneSizeAdd: 0.04, drainMult: 0.75, visualStrength: 0.3,
+      zoneSizeAdd: 0.04, drainMult: 0.75, visualStrength: 0.3, climbMult: 1.3,
     },
     // 강풍: 내 노란 막대가 아래위로 마구 흔들림 → 흔들림을 버티며 구간에 붙어 있어야 함. 연도 크게 휘청인다.
     strong: {
-      label: '강풍', unlockAt: 12, weight: 3, duration: [3.5, 5], warn: true, hint: '막대가 아래위로 마구 흔들려요',
+      label: '강풍', unlockAt: 12, weight: 3, duration: [3.5, 5], warn: true, hint: '내 막대가 마구 흔들려요!',
       barPush: 0, barJitter: 3.4, barDamping: 0, barAccelMult: 1, barSpeedMult: 1, zoneShake: 0,
-      zoneSizeAdd: 0, drainMult: 1, visualStrength: 1,
+      zoneSizeAdd: 0, drainMult: 1, visualStrength: 1, climbMult: 1,
     },
     // 역풍: 막대가 무거워짐 (무게추) → 조금 더 오래 눌러야 함
     headwind: {
-      label: '역풍', unlockAt: 22, weight: 2, duration: [3.5, 5], warn: true, hint: '막대가 무거워요',
+      label: '역풍', unlockAt: 22, weight: 2, duration: [3.5, 5], warn: true, hint: '내 막대가 아래로 쭉 밀려요!',
       barPush: -0.7, barJitter: 0, barDamping: 0, barAccelMult: 1, barSpeedMult: 1, zoneShake: 0,
-      zoneSizeAdd: 0, drainMult: 1, visualStrength: 0.6,
+      zoneSizeAdd: 0, drainMult: 1, visualStrength: 0.6, climbMult: 1,
     },
     // 돌풍: 초록 기준 구간이 아래위로 흔들림 → 흔들리는 구간을 따라가야 함 (내 막대는 그대로)
     gust: {
-      label: '돌풍', unlockAt: 30, weight: 2, duration: [3, 4.5], warn: true, hint: '기준 구간이 아래위로 흔들려요',
+      label: '돌풍', unlockAt: 30, weight: 2, duration: [3, 4.5], warn: true, hint: '초록 구간이 마구 흔들려요!',
       barPush: 0, barJitter: 0, barDamping: 0, barAccelMult: 1, barSpeedMult: 1, zoneShake: 0.08,
-      zoneSizeAdd: 0, drainMult: 1, visualStrength: 0.8,
+      zoneSizeAdd: 0, drainMult: 1, visualStrength: 0.8, climbMult: 1,
     },
   } satisfies Record<Exclude<WindKind, 'normal'>, WindKindConfig>,
 } as const;
@@ -189,7 +192,7 @@ export const STORM_KITE = {
 } as const;
 
 // ───────── PERFECT · 콤보 ─────────
-// 콤보는 균형을 회복시키지 않는다. 대신 PERFECT가 이어질수록 연이 더 높이 쑥 오른다 (ALTITUDE.PERFECT_BOOST_STEP).
+// 콤보는 균형을 회복시키지 않는다. 대신 PERFECT가 이어질수록 정해진 보너스 높이가 더해진다 (ALTITUDE.PERFECT_BONUS).
 
 export const COMBO = {
   /** 이 겹침 비율 이상이면 '구간 안'으로 본다 */
@@ -199,31 +202,38 @@ export const COMBO = {
   /** 연속 10초 = PERFECT COMBO ×1, 이후 5초마다 +1 */
   COMBO_AT: 10,
   COMBO_EVERY: 5,
+  /** 구간을 이만큼 짧게 벗어난 것은 연속 기록을 끊지 않는다 (한 번 삐끗한 걸로 콤보를 잃지 않게) */
+  BREAK_GRACE: 0.45,
 } as const;
 
 
 // ───────── 연의 고도 (잘하면 오르고, 못하면 떨어짐) ─────────
-// 고도 단위 = 화면 높이. 배경(camera.ts)이 이 값을 따라간다. 난이도·기록에는 영향 없음.
+// 고도 단위 = m. 상승은 두 갈래로 따로 관리한다.
+//   1) 기본 상승: 구간 안에 있으면 꾸준히 (GOOD 단계부터는 조금 더) → GOOD만 이어가도 꾸준히 오른다
+//   2) 콤보 보너스: PERFECT(연속 5초)와 PERFECT COMBO(이후 5초마다)마다 정해진 높이를 한 번에 더한다
+// 수치는 자동 플레이 봇(숙련·일반·초보)으로 맞췄다 (2026-12-13).
 
 export const ALTITUDE = {
-  // 고도 단위 = m. 1000m(우주)에 3분 안에 닿을 수 있게 잡았다.
-  // 구간에 맞추면 초당 6m + PERFECT가 이어질수록 20m → 40m → 60m … 씩 쑥 오른다.
-  // 오르는 속도가 떨어지는 속도보다 빨라야 놓쳤다 다시 맞췄을 때 손해가 크지 않다 (2026-12-05 플레이 피드백).
-  /** 구간에 잘 맞출 때 초당 상승량 (m) */
-  CLIMB_PER_SEC: 6,
+  /** 구간에 잘 맞출 때 초당 기본 상승량 (m) */
+  CLIMB_PER_SEC: 8.8,
+  /** GOOD(연속 3초) 이상일 때 초당 더해지는 상승량 (m) */
+  GOOD_CLIMB_BONUS: 1.0,
   /** 구간을 완전히 놓쳤을 때 초당 하강량 (m) — 오르는 속도보다 느리게 */
-  FALL_PER_SEC: 4,
+  FALL_PER_SEC: 2.4,
+  /** 구간을 벗어난 뒤 이 시간 동안은 떨어지지 않고 멈춰 있다 (한두 번 MISS로 크게 손해 보지 않게) */
+  MISS_GRACE: 0.7,
   /** 추락 연출 중 초당 하강량 (m) — 하늘에서 마을까지 곤두박질 */
   CRASH_FALL_PER_SEC: 450,
-  /** PERFECT가 연속될수록 커지는 부스트: n번째 연속 PERFECT = STEP × n (m). 구간을 벗어나면 다시 1번째부터 */
-  PERFECT_BOOST_STEP: 20,
-  /** 한 번 부스트의 상한 (m). 연속될수록 20m씩 계속 커진다 (사실상 상한 없음: 1000m가 끝) */
-  PERFECT_BOOST_MAX: 1000,
-  /** 부스트 높이를 대략 몇 초에 걸쳐 올려 줄지 (짧을수록 '쑥') */
+  /** 콤보 보너스 (m): n번째 연속 PERFECT. 마지막 값 이후로는 그대로 */
+  PERFECT_BONUS: [10, 15, 20, 25, 30] as readonly number[],
+  /** 보너스 높이를 대략 몇 초에 걸쳐 올려 줄지 (짧을수록 '쑥') */
   PERFECT_BOOST_TIME: 0.4,
-  /** 이 높이에 닿으면 클리어 (연이 달토끼에게 날아간다) */
+  /** 이 높이에 닿으면 클리어 */
   MAX: 1000,
 } as const;
+
+/** 하위 호환: 예전 이름 (첫 PERFECT 보너스) */
+export const PERFECT_FIRST_BONUS = ALTITUDE.PERFECT_BONUS[0];
 
 // ───────── 판 규칙 ─────────
 
@@ -233,44 +243,66 @@ export const GAME = {
   /** 시간 종료·클리어 연출 시간 */
   TIMEUP_ANIM: 1.6,
   /** 1000m 클리어 연출 전체 길이 (CLEAR_SCENE 마지막 시각과 같다) */
-  CLEAR_ANIM: 8.2,
+  CLEAR_ANIM: 8.0,
 } as const;
 
 // ───────── 1000m 클리어 연출 (초) ─────────
-// 1000m 돌파 → 토끼가 떡방아를 멈춤 → 고개 들어 연을 알아챔('!') → 앞팔을 뻗어 연줄을 움켜쥠
-// → 줄을 당겨 연을 품으로 → 반짝 → 화면이 조금 더 올라가 우주 풍경 → '클리어!' → 결과
+// 1000m 돌파 → 입력 종료, 반짝 → 화면 아래(달)에서 달토끼 팔이 쑥 올라와 연줄을 낚아챔
+// → 연을 쥔 채 화면 밖으로 쏙 → 잠깐 고요 → 별빛이 퍼지며 '달토끼에게 연을 선물했어요!' → 결과
 export const CLEAR_SCENE = {
-  /** 떡방아를 멈추고 공이를 내려놓기까지 (1000m 강조) */
-  SETTLE: 0.8,
-  /** 연을 알아채고 연이 토끼 쪽으로 다가오기까지 */
-  NOTICE: 1.7,
-  /** 팔을 뻗어 연줄을 쥐는 순간 */
-  GRAB: 2.4,
-  /** 연을 품으로 다 끌어온 순간 */
-  PULL_END: 4.2,
-  /** 우주 풍경이 펼쳐지는 동안 (화면이 조금 더 위로) */
-  RISE_FROM: 4.6,
-  RISE_TO: 6.8,
-  /** '클리어!' 배너 */
-  BANNER: 5.6,
-  END: 8.2,
+  /** 1000m 강조 (연이 살짝 멈칫) */
+  SETTLE: 0.7,
+  /** 팔이 화면 아래에서 올라오기 시작 */
+  ARM_IN: 0.9,
+  /** 팔이 연줄을 쥐는 순간 */
+  GRAB: 2.1,
+  /** 연을 쥔 팔이 화면 밖으로 다 사라진 순간 */
+  PULL_END: 3.5,
+  /** 잠깐 고요한 뒤 별빛이 퍼지기 시작 */
+  STARBURST: 4.4,
+  /** 문구 */
+  BANNER: 4.8,
+  END: 8.0,
 } as const;
 
-// ───────── 높은 하늘: 바람이 잦아들고 무중력처럼 ─────────
-// 700m부터 바람 이벤트가 약해지고 드물어지며, 880m부터는 바람 대신 고요한 우주 (막대가 살짝 둔하고 미끄러지듯)
+// ───────── 높은 하늘: 바람이 잦아들고, 880m부터는 우주 ─────────
 export const HIGH_SKY = {
   /** 바람이 잦아들기 시작하는 높이 */
   CALM_FROM: 700,
   /** 달과 달토끼가 보이기 시작하는 높이 (알림) */
-  MOON_RABBIT: 800,
-  /** 바람 이벤트가 더는 일어나지 않는 높이 */
+  MOON_RABBIT: 805,
+  /** 우주: 바람 이벤트가 모두 끝나고 더는 일어나지 않는 높이 */
   CALM_FULL: 880,
-  /** 무중력 느낌이 완전히 드는 높이 (CALM_FULL부터 서서히) */
-  SPACE_FULL: 940,
-  /** 무중력: 막대 가속 배율 감소, 관성(감쇠) 추가, 최고 속도 감소 */
-  SPACE_ACCEL_CUT: 0.22,
-  SPACE_DAMPING: 1.1,
-  SPACE_SPEED_CUT: 0.15,
+} as const;
+
+// ───────── 우주 구간 전용 이벤트 (880~1000m, 최종 도전) ─────────
+// 고도에 따라 순서대로 한 번씩: 무중력 → 소행성 접근 → 중력 이상. 한 번에 하나만 적용된다.
+// 안내가 뜬 뒤 DELAY초 예고 후 효과가 RAMP초에 걸쳐 들어오고, 다음 이벤트로 넘어가면 앞 효과는 FADE초에 걸쳐 풀린다.
+export type SpaceKind = 'none' | 'zeroG' | 'asteroid' | 'gravity';
+export const SPACE = {
+  FROM: 880,
+  STAGES: [
+    { kind: 'zeroG', from: 880, to: 910, label: '무중력', hint: '막대가 둥실둥실 움직여요!' },
+    { kind: 'asteroid', from: 910, to: 950, label: '소행성 접근', hint: '초록 구간이 좁아져요!' },
+    { kind: 'gravity', from: 950, to: 1000, label: '중력 이상', hint: '초록 구간이 위아래로 움직여요!' },
+  ] as ReadonlyArray<{ kind: Exclude<SpaceKind, 'none'>; from: number; to: number; label: string; hint: string }>,
+  /** 예고 시간 (초) */
+  DELAY: 1.3,
+  RAMP: 0.8,
+  FADE: 0.5,
+  /** 우주에서의 기본 상승량 배율과 콤보 보너스 상한 (m) */
+  CLIMB_MULT: 0.92,
+  BONUS_CAP: 10,
+  /** 한 구간에 최소 이만큼 머물러야 다음 구간으로 넘어갈 수 있다 (콤보로 구간을 건너뛰지 않게) */
+  MIN_DWELL: 5,
+  /** 남은 시간이 이보다 적으면 최소 체류를 적용하지 않는다 (시간에 쫓겨 클리어를 못 하는 일이 없게) */
+  DWELL_OFF_WHEN_LEFT: 20,
+  // 무중력: 막대 가속이 약하고 관성이 커서 미끄러지듯, 천천히 둥실 떠오르고 가라앉는 힘
+  ZERO_G: { accelMult: 0.55, speedMult: 0.85, float: 0.45, floatHz: 0.35, zoneSizeAdd: 0.02 },
+  // 소행성 접근: 초록 구간이 좁아진다 (관성은 조금 남는다)
+  ASTEROID: { zoneSizeAdd: -0.07, accelMult: 0.8 },
+  // 중력 이상: 초록 구간이 눈에 보이는 박자로 위아래로 크게 오간다
+  GRAVITY: { waveAmp: 0.13, wavePeriod: 3.4, zoneSizeAdd: -0.02, accelMult: 0.85 },
 } as const;
 
 // ───────── 높이별 하늘 (m) ─────────

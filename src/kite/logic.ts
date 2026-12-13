@@ -18,13 +18,14 @@ import {
   WIND,
   STEP2,
   CLEAR_SCENE,
+  SPACE,
   type DifficultyPoint,
+  type SpaceKind,
 } from './constants';
-import { kiteAtMoon, SCENE_W } from './clearScene';
 import { createCombo, updateCombo } from './systems/combo';
 import { createTiming, updateTiming } from './systems/timing';
 import { createWindState, NO_WIND_EFFECT, updateWind, windEffect, type WindEffect } from './systems/wind';
-import type { Bar, FrameInput, Phase, Sim, SimEvent, Zone } from './types';
+import type { Bar, FrameInput, Phase, Sim, SimEvent, SpaceState, Zone } from './types';
 
 export type Rng = () => number;
 
@@ -32,23 +33,16 @@ export type Rng = () => number;
 export const KITE_GROUND = { x: 0.36, y: 0.8 };
 export const KITE_STEP1_TOP = { x: 0.42, y: 0.44 };
 export const KITE_SKY = { x: 0.42, y: 0.3 };
-/** 클리어 연출 좌표를 비율로 바꿀 때 쓰는 기준 화면 높이 (휴대폰 세로 화면 평균) */
-const REF_H = 560;
-const MOON_KITE = kiteAtMoon(REF_H);
-/** 1000m에서 연이 날 자리 (달 오른쪽 위, 달토끼가 팔을 뻗으면 연줄에 닿는 곳) */
-export const KITE_AT_MOON = { x: MOON_KITE.x / SCENE_W, y: MOON_KITE.y / REF_H };
+/** 예전 이름 (1000m에서 연 자리). 이제 연은 높이와 관계없이 늘 같은 자리에서 난다. */
+export const KITE_AT_MOON = KITE_SKY;
 
 /**
  * 높이에 따른 연의 화면 기준 자리 (비율).
- * 800m부터 달이 위에서 내려오면, 연은 달토끼가 손을 뻗을 수 있는 달 오른쪽으로 천천히 옮겨 간다
- * (가로는 800~900m, 세로는 850~1000m). 1000m에선 달 옆 — 달보다 아래로 처지지 않는다.
+ * 연은 늘 같은 자리에서 난다 — 달·달토끼는 연을 가리지 않도록 왼쪽으로 지나간다 (render.ts).
  */
-export function kiteSkyPos(altitude: number): { x: number; y: number } {
-  const ex = easeInOutQuad(clamp((altitude - 800) / 100, 0, 1));
-  const ey = easeInOutQuad(clamp((altitude - 850) / 150, 0, 1));
-  return { x: lerp(KITE_SKY.x, KITE_AT_MOON.x, ex), y: lerp(KITE_SKY.y, KITE_AT_MOON.y, ey) };
+export function kiteSkyPos(_altitude: number): { x: number; y: number } {
+  return KITE_SKY;
 }
-const easeInOutQuad = (t: number) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -81,7 +75,14 @@ export function createSim(): Sim {
     record: 0,
     endReason: null,
     skyStage: 0,
+    space: createSpace(),
+    missTime: 0,
+    endHeight: 0,
   };
+}
+
+export function createSpace(): SpaceState {
+  return { kind: 'none', time: 0, prev: 'none', reached: 0 };
 }
 
 /** 처음 시작·재도전 모두 이 함수로 판 단위 상태를 완전히 초기화한다. */
@@ -195,8 +196,11 @@ export function updateZone(
   const half = zone.size / 2;
 
   zone.retargetIn -= dt;
+  // 중력 이상: 위아래로 오가는 폭만큼 가장자리를 비워 둔다 (물결이 게이지 끝에서 뭉개지지 않게)
+  const wave = eff.zoneWave ?? 0;
+  if (wave > 0) zone.goal = clamp(zone.goal, half + wave, 1 - half - wave);
   if (zone.retargetIn <= 0 || Math.abs(zone.goal - zone.center) < 0.02) {
-    zone.goal = pickGoal(zone.center, half, rng);
+    zone.goal = clamp(pickGoal(zone.center, half, rng), half + wave, 1 - half - wave);
     zone.retargetIn = randRange(rng, diff.retargetMin, diff.retargetMax);
   }
 
@@ -211,7 +215,7 @@ export function updateZone(
     zone.center = 1 - half;
     zone.vel = Math.min(0, zone.vel);
   }
-  zone.shake = eff.zoneShake * shakeNoise;
+  zone.shake = eff.zoneShake * shakeNoise + wave * Math.sin((sim.clock * Math.PI * 2) / SPACE.GRAVITY.wavePeriod);
 }
 
 function pickGoal(center: number, half: number, rng: Rng): number {
@@ -229,9 +233,16 @@ export function perfectChain(sim: Sim): number {
   return sim.combo.combo + 1;
 }
 
-/** n번째 연속 PERFECT의 부스트 높이 (m): 20, 40, 60 … (상한 PERFECT_BOOST_MAX) */
+/** n번째 연속 PERFECT의 콤보 보너스 높이 (m): 10, 15, 20, 25, 30, 30 … */
 export function perfectBoost(chain: number): number {
-  return Math.min(ALTITUDE.PERFECT_BOOST_MAX, ALTITUDE.PERFECT_BOOST_STEP * Math.max(1, chain));
+  const list = ALTITUDE.PERFECT_BONUS;
+  return list[Math.min(list.length, Math.max(1, Math.floor(chain))) - 1];
+}
+
+/** 지금 받을 콤보 보너스 (우주에서는 상한이 낮다) */
+export function bonusFor(sim: Sim): number {
+  const b = perfectBoost(perfectChain(sim));
+  return sim.space.reached > 0 ? Math.min(SPACE.BONUS_CAP, b) : b;
 }
 
 /** 고도 → 기록 높이 (m, 정수) */
@@ -239,10 +250,25 @@ export function heightMeters(altitude: number): number {
   return Math.max(0, Math.floor(altitude));
 }
 
-/** 고도 변화량: 구간에 맞추면 오르고, 놓치면 오를 때보다 빠르게 떨어진다 */
+/** 기본 고도 변화량: 구간에 맞추면 오르고, 놓치면 오를 때보다 느리게 떨어진다 (GOOD 보너스·유예 제외) */
 export function climbRateFor(overlap: number): number {
   if (overlap >= COMBO.MIN_OVERLAP) return ALTITUDE.CLIMB_PER_SEC * overlap;
   return -ALTITUDE.FALL_PER_SEC * (1 - overlap / COMBO.MIN_OVERLAP);
+}
+
+/**
+ * 이번 프레임의 목표 상승 속도 (m/s).
+ *   구간 안: 기본 상승 × 겹침 + GOOD(연속 3초) 이상이면 GOOD 보너스, 순풍·우주 배율
+ *   구간 밖: MISS_GRACE 동안은 멈춤(0), 그 뒤로 천천히 하강
+ */
+export function climbTarget(sim: Sim, overlap: number, climbMult: number): number {
+  if (overlap >= COMBO.MIN_OVERLAP) {
+    const good = sim.combo.streak >= COMBO.GOOD_AT ? ALTITUDE.GOOD_CLIMB_BONUS : 0;
+    const spaceMult = sim.space.reached > 0 ? SPACE.CLIMB_MULT : 1;
+    return (ALTITUDE.CLIMB_PER_SEC * overlap + good) * climbMult * spaceMult;
+  }
+  if (sim.missTime < ALTITUDE.MISS_GRACE) return 0;
+  return climbRateFor(overlap);
 }
 
 function beginStep2(sim: Sim) {
@@ -258,6 +284,9 @@ function beginStep2(sim: Sim) {
   sim.climbRate = 0;
   sim.maxAltitude = 0;
   sim.boost = 0;
+  sim.missTime = 0;
+  sim.space = createSpace();
+  sim.skyStage = 0;
 }
 
 /**
@@ -278,6 +307,11 @@ export function devJumpTo(sim: Sim, meters: number): void {
   sim.climbRate = 0;
   sim.balance = 1;
   sim.paused = false;
+  // 건너뛴 높은 하늘 알림·우주 구간은 이미 지난 것으로 (점프한 구간의 이벤트만 새로 시작)
+  sim.skyStage = sim.altitude >= HIGH_SKY.CALM_FULL ? 3 : sim.altitude >= HIGH_SKY.MOON_RABBIT ? 2 : sim.altitude >= HIGH_SKY.CALM_FROM ? 1 : 0;
+  const below = SPACE.STAGES.filter((st) => sim.altitude >= st.to).length;
+  sim.space = { ...createSpace(), reached: Math.min(below, SPACE.STAGES.length - 1) };
+  if (top) sim.space = { kind: 'gravity', time: SPACE.MIN_DWELL, prev: 'none', reached: SPACE.STAGES.length };
   const home = kiteSkyPos(sim.altitude);
   sim.kite.x = home.x;
   sim.kite.y = home.y;
@@ -391,10 +425,8 @@ export function stepSim(sim: Sim, rawDt: number, input: FrameInput, rng: Rng = M
       sim.windStrength *= Math.exp(-2 * dt);
       const t = sim.phaseTime;
       const prevT = t - dt;
-      // 연·토끼의 실제 움직임은 달 위치를 아는 render.ts가 clearScene.ts로 그린다. 여기선 달 옆 제자리로 모아 둔다.
+      // 연·달토끼 팔의 실제 움직임은 render.ts가 clearScene.ts 시간표로 그린다. 여기선 연을 제자리에 잔잔히 둔다.
       const a = 1 - Math.exp(-5 * dt);
-      k.x += (KITE_AT_MOON.x - k.x) * a;
-      k.y += (KITE_AT_MOON.y - k.y) * a;
       k.rot *= 1 - a;
       if (prevT < CLEAR_SCENE.GRAB && t >= CLEAR_SCENE.GRAB) events.push('rabbitGrab');
       if (prevT < CLEAR_SCENE.PULL_END && t >= CLEAR_SCENE.PULL_END) events.push('moonArrive');
@@ -417,7 +449,7 @@ function stepFlight(sim: Sim, dt: number, input: FrameInput, rng: Rng, events: S
   sim.flightTime += dt;
   const diff = difficultyAt(sim.flightTime);
 
-  // 높은 하늘: 바람이 잦아들고(700m~), 우주(880m~)에선 바람 대신 무중력
+  // 높은 하늘: 바람이 잦아들고(700m~), 880m부터 우주 (바람 이벤트는 모두 끝나고 다시는 일지 않는다)
   const high = highSky(sim.altitude);
   if (sim.skyStage < 1 && sim.altitude >= HIGH_SKY.CALM_FROM) {
     sim.skyStage = 1;
@@ -431,15 +463,20 @@ function stepFlight(sim: Sim, dt: number, input: FrameInput, rng: Rng, events: S
     sim.skyStage = 3;
     events.push('space');
   }
+  const inSpace = sim.skyStage >= 3;
 
   // 바람 이벤트 → 막대(강풍·역풍·순풍) 또는 초록 구간(돌풍)에 주는 힘
-  events.push(...updateWind(sim.windEvent, sim.flightTime, dt, rng, high.calm));
-  if (high.calm >= 1 && sim.windEvent.stage !== 'calm') {
-    // 우주에 들어서면 불던 바람도 멎는다
+  events.push(...updateWind(sim.windEvent, sim.flightTime, dt, rng, inSpace ? 1 : high.calm));
+  if (inSpace && (sim.windEvent.stage !== 'calm' || sim.windEvent.kind !== 'normal')) {
+    // 우주에 들어서면 불던 바람도 멎는다 (효과·타이머 모두 처음 상태로)
     sim.windEvent = { ...createWindState(), count: sim.windEvent.count, nextIn: WIND.GAP_MAX };
     events.push('windEnd');
   }
-  const eff = highSkyEffect(windEffect(sim.windEvent), high);
+
+  // 우주 구간 이벤트: 고도에 따라 순서대로 한 번씩
+  updateSpace(sim, dt, events);
+
+  const eff = combineEffects(highSkyEffect(windEffect(sim.windEvent), high), spaceEffect(sim.space, sim.clock, sim.altitude));
   // 흔들림: 서로 다른 주기의 사인을 섞어 불규칙하지만 결정적인 값.
   // 주기가 너무 빠르면 떨림이 상쇄돼 안 보이므로, 눈에 띄게 오르내리는 속도로 둔다.
   const noise = Math.sin(sim.clock * 4.7) * 0.6 + Math.sin(sim.clock * 9.3 + 1.3) * 0.4;
@@ -448,6 +485,7 @@ function stepFlight(sim: Sim, dt: number, input: FrameInput, rng: Rng, events: S
   updateZone(sim, dt, diff, rng, eff, zoneNoise);
   updateBar(sim.bar, dt, input, eff, noise);
   sim.overlap = computeOverlap(sim.bar, { center: zoneCenterNow(sim.zone), size: sim.zone.size });
+  sim.missTime = sim.overlap >= COMBO.MIN_OVERLAP ? 0 : sim.missTime + dt;
 
   let rate = balanceRate(sim.overlap, diff.drainBonus);
   if (rate < 0) rate *= eff.drainMult;
@@ -456,17 +494,24 @@ function stepFlight(sim: Sim, dt: number, input: FrameInput, rng: Rng, events: S
 
   const combo = updateCombo(sim.combo, sim.overlap, dt);
   events.push(...combo.events);
-  // PERFECT·PERFECT COMBO: 연을 위로 쑥 (아래에서 몇 프레임에 걸쳐 올려 준다)
-  if (combo.events.includes('perfect') || combo.events.includes('combo')) sim.boost += perfectBoost(perfectChain(sim));
+  // PERFECT·PERFECT COMBO: 콤보 보너스 높이를 더한다 (아래에서 몇 프레임에 걸쳐 쑥)
+  if (combo.events.includes('perfect') || combo.events.includes('combo')) sim.boost += bonusFor(sim);
 
-  // 고도: 잘하면 오르고, 못하면 떨어진다
-  const targetRate = sim.flightTime < STEP2.GRACE_TIME ? Math.max(0, climbRateFor(sim.overlap)) : climbRateFor(sim.overlap);
+  // 고도: 기본 상승(잘하면 오르고, 못하면 잠깐 멈췄다가 천천히 떨어진다) + 콤보 보너스
+  const target = climbTarget(sim, sim.overlap, eff.climbMult);
+  const targetRate = sim.flightTime < STEP2.GRACE_TIME ? Math.max(0, target) : target;
   sim.climbRate += (targetRate - sim.climbRate) * (1 - Math.exp(-3 * dt));
-  // 남은 부스트가 클수록 빨리 올려 준다 (60m 부스트도 0.4초 남짓에 쑥)
-  const boostRate = Math.max(ALTITUDE.PERFECT_BOOST_STEP, sim.boost) / ALTITUDE.PERFECT_BOOST_TIME;
+  const boostRate = Math.max(ALTITUDE.PERFECT_BONUS[0], sim.boost) / ALTITUDE.PERFECT_BOOST_TIME;
   const boostStep = Math.min(sim.boost, boostRate * dt);
   sim.boost -= boostStep;
-  sim.altitude = clamp(sim.altitude + sim.climbRate * dt + boostStep, 0, ALTITUDE.MAX);
+  let next = clamp(sim.altitude + sim.climbRate * dt + boostStep, 0, ALTITUDE.MAX);
+  // 우주 구간을 건너뛰지 않게: 지금 구간에 충분히 머물기 전에는 다음 구간 문턱을 넘지 못한다 (넘친 보너스는 버린다)
+  const cap = spaceCap(sim);
+  if (next > cap && next > sim.altitude) {
+    next = Math.max(sim.altitude, cap);
+    sim.boost = 0;
+  }
+  sim.altitude = next;
   sim.maxAltitude = Math.max(sim.maxAltitude, sim.altitude);
 
   sim.windStrength = clamp((0.15 + Math.abs(sim.zone.vel) * 0.6) * (1 - high.calm * 0.85) + eff.visualStrength, 0, 1);
@@ -474,53 +519,173 @@ function stepFlight(sim: Sim, dt: number, input: FrameInput, rng: Rng, events: S
 
   if (sim.balance <= 0) {
     sim.record = heightMeters(sim.maxAltitude);
+    sim.endHeight = heightMeters(sim.altitude);
     sim.endReason = 'crash';
     setPhase(sim, 'crash');
     k.vy = -0.05;
     k.spin = 9;
     events.push('crash');
   } else if (sim.altitude >= ALTITUDE.MAX) {
-    // 1000m 도달 = 클리어
+    // 1000m 도달 = 클리어 (입력은 여기서 끝나고 연출로 넘어간다. 연출 중엔 비행 시간이 흐르지 않는다)
     sim.maxAltitude = ALTITUDE.MAX;
     sim.record = heightMeters(ALTITUDE.MAX);
+    sim.endHeight = sim.record;
     sim.endReason = 'clear';
+    sim.boost = 0;
     setPhase(sim, 'clear');
     events.push('clear');
   } else if (sim.flightTime >= GAME.TIME_LIMIT) {
     sim.record = heightMeters(sim.maxAltitude);
+    sim.endHeight = heightMeters(sim.altitude);
     sim.endReason = 'timeup';
     setPhase(sim, 'timeup');
     events.push('timeup');
   }
 }
 
+// ───────── 우주 구간 ─────────
+
+/** 지금 높이가 들어선 우주 구간 번호 (0 = 아직 우주 아님, 1~3) */
+export function spaceStageAt(altitude: number): number {
+  let n = 0;
+  for (const st of SPACE.STAGES) if (altitude >= st.from) n++;
+  return n;
+}
+
+/** 우주 이벤트 진행: 새 구간에 처음 들어서면 그 이벤트를 시작한다 (한 판에 구간마다 한 번, 한 프레임에 하나씩) */
+export function updateSpace(sim: Sim, dt: number, events: SimEvent[]): void {
+  const st = sim.space;
+  st.time += dt;
+  if (sim.skyStage < 3) return;
+  if (spaceStageAt(sim.altitude) > st.reached && st.reached < SPACE.STAGES.length) {
+    const stage = SPACE.STAGES[st.reached];
+    st.prev = st.kind;
+    st.kind = stage.kind;
+    st.time = 0;
+    st.reached += 1;
+    events.push('spaceEvent');
+  }
+}
+
+/** 이번 프레임에 오를 수 있는 최고 높이 (우주 구간 최소 체류) */
+export function spaceCap(sim: Sim): number {
+  if (timeLeft(sim) < SPACE.DWELL_OFF_WHEN_LEFT) return ALTITUDE.MAX;
+  const st = sim.space;
+  if (st.reached === 0) {
+    // 아직 우주 밖: 첫 구간 문턱(880m)에서 한 번 멈춰 무중력이 시작되게
+    return sim.skyStage >= 3 ? SPACE.STAGES[0].from + 0.5 : SPACE.STAGES[0].from + 0.5;
+  }
+  if (st.time >= SPACE.MIN_DWELL) {
+    // 충분히 머물렀다: 다음 구간 문턱까지만 (그다음 구간도 꼭 시작되게)
+    const nextStage = SPACE.STAGES[st.reached];
+    return nextStage ? nextStage.from + 0.5 : ALTITUDE.MAX;
+  }
+  const cur = SPACE.STAGES[st.reached - 1];
+  return cur.to - 0.5;
+}
+
+const SPACE_LABELS: Record<Exclude<SpaceKind, 'none'>, (typeof SPACE.STAGES)[number]> = {
+  zeroG: SPACE.STAGES[0],
+  asteroid: SPACE.STAGES[1],
+  gravity: SPACE.STAGES[2],
+};
+export function spaceStageInfo(kind: SpaceKind) {
+  return kind === 'none' ? null : SPACE_LABELS[kind];
+}
+
+/** 우주 이벤트 한 가지의 최대 효과 */
+function spaceKindEffect(kind: SpaceKind, clock: number): WindEffect {
+  switch (kind) {
+    case 'zeroG': {
+      const z = SPACE.ZERO_G;
+      return {
+        ...NO_WIND_EFFECT,
+        barAccelMult: z.accelMult,
+        barSpeedMult: z.speedMult,
+        barPush: z.float * Math.sin(clock * Math.PI * 2 * z.floatHz),
+        zoneSizeAdd: z.zoneSizeAdd,
+      };
+    }
+    case 'asteroid':
+      return { ...NO_WIND_EFFECT, zoneSizeAdd: SPACE.ASTEROID.zoneSizeAdd, barAccelMult: SPACE.ASTEROID.accelMult };
+    case 'gravity':
+      return { ...NO_WIND_EFFECT, zoneWave: SPACE.GRAVITY.waveAmp, zoneSizeAdd: SPACE.GRAVITY.zoneSizeAdd, barAccelMult: SPACE.GRAVITY.accelMult };
+    default:
+      return NO_WIND_EFFECT;
+  }
+}
+
+/** 효과를 w(0~1)만큼만 적용 */
+function scaleEffect(e: WindEffect, w: number): WindEffect {
+  const t1 = (m: number) => 1 + (m - 1) * w;
+  return {
+    barPush: e.barPush * w,
+    barJitter: e.barJitter * w,
+    barDamping: e.barDamping * w,
+    barAccelMult: t1(e.barAccelMult),
+    barSpeedMult: t1(e.barSpeedMult),
+    zoneShake: e.zoneShake * w,
+    zoneSizeAdd: e.zoneSizeAdd * w,
+    drainMult: t1(e.drainMult),
+    visualStrength: e.visualStrength * w,
+    climbMult: t1(e.climbMult),
+    zoneWave: e.zoneWave * w,
+  };
+}
+
+/** 두 효과를 겹친다 (배율은 곱하고, 힘·폭은 더한다) */
+export function combineEffects(a: WindEffect, b: WindEffect): WindEffect {
+  if (b === NO_WIND_EFFECT) return a;
+  return {
+    barPush: a.barPush + b.barPush,
+    barJitter: a.barJitter + b.barJitter,
+    barDamping: a.barDamping + b.barDamping,
+    barAccelMult: a.barAccelMult * b.barAccelMult,
+    barSpeedMult: a.barSpeedMult * b.barSpeedMult,
+    zoneShake: a.zoneShake + b.zoneShake,
+    zoneSizeAdd: a.zoneSizeAdd + b.zoneSizeAdd,
+    drainMult: a.drainMult * b.drainMult,
+    visualStrength: a.visualStrength + b.visualStrength,
+    climbMult: a.climbMult * b.climbMult,
+    zoneWave: a.zoneWave + b.zoneWave,
+  };
+}
+
+/** 지금 이벤트의 효과 세기 0~1 (예고 시간 뒤 서서히) */
+export function spaceRamp(st: SpaceState): number {
+  return clamp((st.time - SPACE.DELAY) / SPACE.RAMP, 0, 1);
+}
+
+/**
+ * 우주 이벤트 효과: 지금 이벤트는 예고(DELAY) 뒤 RAMP초에 걸쳐 들어오고, 앞 이벤트는 FADE초에 걸쳐 풀린다.
+ * 우주 아래로 떨어지면(860m 밑) 효과도 꺼진다. 한 번에 두 이벤트가 온전히 겹치지 않는다.
+ */
+export function spaceEffect(st: SpaceState, clock: number, altitude: number): WindEffect {
+  if (st.kind === 'none') return NO_WIND_EFFECT;
+  const inside = clamp((altitude - (SPACE.FROM - 20)) / 20, 0, 1);
+  if (inside <= 0) return NO_WIND_EFFECT;
+  const cur = scaleEffect(spaceKindEffect(st.kind, clock), spaceRamp(st) * inside);
+  const fade = st.prev !== 'none' ? clamp(1 - st.time / SPACE.FADE, 0, 1) : 0;
+  if (fade <= 0) return cur;
+  return combineEffects(scaleEffect(spaceKindEffect(st.prev, clock), fade * inside), cur);
+}
+
 /**
  * 높은 하늘의 정도.
  *   calm  0~1: 700m부터 바람 이벤트가 약해지고 드물어져 880m에서 완전히 멎는다
- *   space 0~1: 880m부터 무중력 느낌 (막대가 살짝 둔하고 관성 있게 미끄러진다), 940m에서 최대
+ *   space 0~1: 우주(880m~)에 들어선 정도 (연출용)
  */
 export function highSky(altitude: number): { calm: number; space: number } {
   const calm = clamp((altitude - HIGH_SKY.CALM_FROM) / (HIGH_SKY.CALM_FULL - HIGH_SKY.CALM_FROM), 0, 1);
-  const space = clamp((altitude - HIGH_SKY.CALM_FULL) / (HIGH_SKY.SPACE_FULL - HIGH_SKY.CALM_FULL), 0, 1);
+  const space = clamp((altitude - HIGH_SKY.CALM_FULL) / 30, 0, 1);
   return { calm, space };
 }
 
-/** 바람 효과를 높이에 맞게 약화하고, 우주에서는 무중력 관성을 더한다 */
+/** 바람 효과를 높이에 맞게 약화한다 (우주 효과는 spaceEffect가 따로 맡는다) */
 export function highSkyEffect(eff: WindEffect, high: { calm: number; space: number }): WindEffect {
-  if (high.calm <= 0 && high.space <= 0) return eff;
+  if (high.calm <= 0) return eff;
   const w = 1 - high.calm;
-  const toward1 = (m: number) => 1 + (m - 1) * w;
-  return {
-    barPush: eff.barPush * w,
-    barJitter: eff.barJitter * w,
-    barDamping: eff.barDamping * w + HIGH_SKY.SPACE_DAMPING * high.space,
-    barAccelMult: toward1(eff.barAccelMult) * (1 - HIGH_SKY.SPACE_ACCEL_CUT * high.space),
-    barSpeedMult: toward1(eff.barSpeedMult) * (1 - HIGH_SKY.SPACE_SPEED_CUT * high.space),
-    zoneShake: eff.zoneShake * w,
-    zoneSizeAdd: eff.zoneSizeAdd * w,
-    drainMult: toward1(eff.drainMult),
-    visualStrength: eff.visualStrength * w,
-  };
+  return scaleEffect(eff, w);
 }
 
 /** 연 띄우기에서 첫 성공 때 연이 오르는 높이 (땅 0 ~ 띄우기 꼭대기 1). 예전 두 번째 성공 자리 */
@@ -560,8 +725,12 @@ function placeFlyingKite(sim: Sim, eff: WindEffect) {
   const c = sim.clock;
   const instability = Math.pow(1 - sim.balance, 1.4);
   const calm = sim.windEvent.kind === 'tailwind' && sim.windEvent.stage === 'active' ? 0.5 : 1;
-  const nearMoon = 1 - 0.6 * highSky(sim.altitude).space;
-  const amp = (0.008 + instability * 0.09) * calm * nearMoon;
+  const amp = (0.008 + instability * 0.09) * calm;
+  // 무중력: 연도 천천히 크게 둥실둥실 (우주 효과가 들어온 만큼)
+  const zeroG = sim.space.kind === 'zeroG' ? spaceRamp(sim.space) : sim.space.prev === 'zeroG' ? clamp(1 - sim.space.time / SPACE.FADE, 0, 1) : 0;
+  const floatX = zeroG * 0.03 * Math.sin(c * 0.9);
+  const floatY = zeroG * 0.035 * Math.sin(c * 1.4 + 0.6);
+  const floatRot = zeroG * 0.35 * Math.sin(c * 0.7);
   const shake = eff.barJitter * 0.005;
   const error = sim.bar.pos + sim.bar.size / 2 - zoneCenterNow(sim.zone);
   // 균형이 나쁘면 처진다. 고도가 오르내리는 움직임은 render.ts가 카메라와의 높이 차로 보여 준다
@@ -577,6 +746,7 @@ function placeFlyingKite(sim: Sim, eff: WindEffect) {
     (Math.sin(c * 1.3) * 0.6 + Math.sin(c * 3.7) * 0.4) * amp -
     error * 0.12 +
     swayX +
+    floatX +
     Math.sin(c * 23) * shake;
   k.y =
     home.y +
@@ -584,8 +754,9 @@ function placeFlyingKite(sim: Sim, eff: WindEffect) {
     error * 0.08 +
     sag -
     bobY +
+    floatY +
     Math.cos(c * 19) * shake;
-  k.rot = clamp(-error * 1.4, -0.6, 0.6) + tilt + Math.sin(c * 5.3) * (0.03 + instability * 0.5 + eff.visualStrength * 0.08);
+  k.rot = clamp(-error * 1.4, -0.6, 0.6) + tilt + floatRot + Math.sin(c * 5.3) * (0.03 + instability * 0.5 + eff.visualStrength * 0.08);
 }
 
 export function isActivePhase(phase: Phase): boolean {

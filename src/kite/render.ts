@@ -11,10 +11,11 @@
 
 import { Camera, PARALLAX, SCREENS_PER_100M } from './camera';
 import { clearScene, KITE_ANCHOR_DY, MOON, MOON_APPEAR, moonAt, type ClearFrame } from './clearScene';
-import { CLEAR_SCENE } from './constants';
-import { drawArm, drawMoonRabbit, drawPaw, POUNDING, RABBIT_FEET } from './moonRabbit';
+import { CLEAR_SCENE, SPACE } from './constants';
+import { eventIcon, type EventIconKey } from './eventIcons';
+import { drawMoonDisc, drawRabbitArm, drawRabbitPaw, drawRabbitScene, MOON_ART, MOON_PAD, moonCanvasSize, moonImages, rabbitPoseAt } from './moonScene';
 import { composeKiteZone, loadKiteZone, TOP_PAD, ZONE_H, ZONE_STAIRS_X, ZONE_STAND_Y, ZONE_W, ZONE_WALL_Y, type KiteZoneArt } from './kiteZone';
-import { highSky, zoneCenterNow } from './logic';
+import { highSky, spaceRamp, zoneCenterNow } from './logic';
 import {
   buildLanterns,
   buildMagpie,
@@ -51,6 +52,16 @@ interface Streak { x: number; y: number; len: number; life: number; speed: numbe
 interface Spark { x: number; y: number; vx: number; vy: number; life: number; color: string; size: number }
 interface Star { x: number; y: number; tw: number; big: boolean }
 interface Meteor { x: number; y: number; life: number; speed: number }
+interface Rock { x: number; y: number; vx: number; vy: number; size: number; spin: number; seed: number }
+interface Ripple { x: number; y: number; age: number }
+
+/** 화면 비율 사각형 (UI 배치용) */
+export interface RatioRect {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
 
 /** 화면 비율로 정한 레이아웃. 연의 위치(logic.ts)와 맞물린다. */
 export function sceneLayout(W: number, H: number) {
@@ -80,7 +91,6 @@ const hash = (n: number) => {
 };
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const clampN = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
-const easeOutBack = (t: number) => 1 + 2.4 * Math.pow(t - 1, 3) + 1.4 * Math.pow(t - 1, 2);
 const rgb = (c: RGB) => `rgb(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])})`;
 const mixRGB = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
@@ -309,6 +319,9 @@ export class Renderer {
   private sparks: Spark[] = [];
   private stars: Star[] = [];
   private meteors: Meteor[] = [];
+  private rocks: Rock[] = [];
+  private ripples: Ripple[] = [];
+  private rippleTimer = 0;
   private lastClock = 0;
   private ridgeCut: HTMLCanvasElement | null = null;
   private moonCanvas = document.createElement('canvas');
@@ -332,6 +345,42 @@ export class Renderer {
     this.animal = loadAnimal(animal);
     this.kiteSprite = kite.sprite;
     this.kiteTail = kite.tail;
+    moonImages();
+  }
+
+  /** 새 판: 연출용 입자·클리어 상태를 모두 비운다 (재시작 때 이전 판 효과가 남지 않게) */
+  reset() {
+    this.sparks = [];
+    this.meteors = [];
+    this.rocks = [];
+    this.ripples = [];
+    this.rippleTimer = 0;
+    this.streaks = [];
+    this.clearKite0 = null;
+    this.kiteLag = 0;
+    this.camera.alt = 0;
+  }
+
+  /**
+   * 화면 위 UI가 피해야 할 곳 (화면 비율): 연(흔들리는 범위 포함), 달(+달토끼), 게이지.
+   * 이벤트 안내 카드가 연·달을 가리지 않는 자리를 고를 때 쓴다.
+   */
+  uiLayout(): { kite: RatioRect; moon: RatioRect | null; gauge: RatioRect } {
+    const { W, H } = this;
+    const k = this.lastKite;
+    const kite = { x0: (k.x - 28) / W, y0: (k.y - 30) / H, x1: (k.x + 28) / W, y1: (k.y + 44) / H };
+    let moon: RatioRect | null = null;
+    const m = this.camera.alt;
+    if (m >= MOON_APPEAR) {
+      const mo = moonAt(m, H);
+      const rr = MOON_ART.r + 6;
+      // 달빛(테두리 빛)까지 피한다
+      const gr = rr + 16;
+      if (mo.y + gr > 0 && mo.y - gr < H) moon = { x0: (mo.x - gr) / W, y0: (mo.y - gr - 10) / H, x1: (mo.x + gr) / W, y1: (mo.y + gr) / H };
+    }
+    const g = sceneLayout(W, H).gauge;
+    const gauge = { x0: (g.x - 26) / W, y0: (g.y - 44) / H, x1: 1, y1: (g.y + g.h * S + 8) / H };
+    return { kite, moon, gauge };
   }
 
   /** 내 동물이 바뀌었을 때 (시작 화면에서 고르기) */
@@ -360,20 +409,20 @@ export class Renderer {
   }
 
   /** 반짝임 효과 (화면 비율 좌표) */
-  burst(fx: number, fy: number, kind: 'good' | 'perfect' | 'combo') {
+  burst(fx: number, fy: number, kind: 'good' | 'perfect' | 'combo' | 'star') {
     const x = fx * this.W;
     const y = fy * this.H;
-    const n = kind === 'good' ? 10 : kind === 'perfect' ? 18 : 26;
-    const colors = [P.sparkle, P.snow, P.yellow];
+    const n = kind === 'good' ? 10 : kind === 'perfect' ? 18 : kind === 'star' ? 30 : 26;
+    const colors = kind === 'star' ? ['#fff8d0', '#c9e4ff', '#e7d4ff'] : [P.sparkle, P.snow, P.yellow];
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 + Math.random() * 0.4;
-      const sp = 28 + Math.random() * (kind === 'combo' ? 70 : 46);
+      const sp = 28 + Math.random() * (kind === 'combo' || kind === 'star' ? 70 : 46);
       this.sparks.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 12, life: 0.7 + Math.random() * 0.4, color: colors[i % 3], size: i % 4 === 0 ? 2 : 1 });
     }
   }
 
   /** 지금 화면에 그려진 연 자리에서 반짝 */
-  burstAtKite(sim: Sim, kind: 'good' | 'perfect' | 'combo') {
+  burstAtKite(sim: Sim, kind: 'good' | 'perfect' | 'combo' | 'star') {
     const p = this.kiteScreen(sim);
     this.burst(p.x, p.y, kind);
   }
@@ -471,8 +520,8 @@ export class Renderer {
     // 뒤에서 앞으로: 하늘 → 별·우주 → 달 → 햇살 → 구름 → 마을(뒷산+마당, 같이 아래로) → 까치·풍등
     this.drawSky(view);
     this.drawStars(view, sim);
-    this.drawSpace(view, dt, sim.paused, clear);
-    this.drawMoon(view, sim.clock, clear);
+    this.drawSpace(view, dt, sim, clear);
+    this.drawMoon(view, sim.clock);
     this.drawSunRays(view, sim.clock);
     this.drawSkyClouds(view, sim.clock);
     const frontOff = offset(PARALLAX.front);
@@ -497,22 +546,24 @@ export class Renderer {
     const ky = clear ? clear.kite.y : Math.round(sim.kite.y * H + this.kiteLag);
     const kRot = clear ? clear.kite.rot : sim.kite.rot;
     const kScale = clear ? clear.kite.scale : 1;
-    this.lastKite = { x: kx, y: ky };
-    this.drawString(sim, hand, kx, ky, kScale, clear);
-    this.drawRibbons(sim, kx, ky, kScale, kRot);
-    this.drawKite(kx, ky, kRot, kScale);
-    // 달토끼가 뻗은 앞팔은 연줄 위에 (손이 줄을 감싸 쥔다)
+    if (!clear || clear.kite.visible) {
+      this.lastKite = { x: kx, y: ky };
+      this.drawString(sim, hand, kx, ky, kScale, clear);
+      this.drawRibbons(sim, kx, ky, kScale, kRot);
+      this.drawKite(kx, ky, kRot, kScale);
+    }
+    // 화면 아래(달)에서 뻗어 온 달토끼 팔은 연줄 위에 (손이 줄을 감싸 쥔다)
     if (clear?.arm) {
-      const z = moonAt(view, H).zoom;
-      drawArm(this.ctx, clear.arm.from.x, clear.arm.from.y, clear.arm.to.x, clear.arm.to.y, true, z);
-      drawPaw(this.ctx, clear.arm.to.x, clear.arm.to.y, clear.arm.holding, z);
+      drawRabbitArm(this.ctx, clear.arm.from, clear.arm.elbow);
+      drawRabbitArm(this.ctx, clear.arm.elbow, clear.arm.to);
+      drawRabbitPaw(this.ctx, clear.arm.to.x, clear.arm.to.y, clear.arm.holding);
     }
 
     this.drawSnow(dt, sim, view);
     this.drawWind(dt, sim, view);
     this.drawSparks(dt, sim.paused);
-    if (sim.phase === 'step2' || sim.phase === 'crash' || sim.phase === 'result' || sim.phase === 'timeup') this.drawGauge(sim, L.gauge);
-    if (clear) this.drawClearOverlay(clear);
+    if (sim.phase === 'step2' || sim.phase === 'crash' || sim.phase === 'timeup') this.drawGauge(sim, L.gauge);
+    if (clear) this.drawClearOverlay(clear, sim.clock);
   }
 
   /** 클리어 연출 중(또는 클리어 후 결과 화면)이면 그 장면. 시작 순간 화면의 연 자리를 기억해 거기서부터 이어 간다. */
@@ -578,63 +629,152 @@ export class Renderer {
     const a = clamp01((m - 560) / 300);
     if (a <= 0) return;
     const { ctx } = this;
+    // 우주(880m~)엔 별이 더 많고 또렷하다. 중력 이상 중엔 별빛이 출렁인다.
     const shown = Math.round(this.stars.length * (0.35 + 0.65 * a));
+    const sp = sim.phase === 'step2' ? sim.space : null;
+    const wob = sp?.kind === 'gravity' ? spaceRamp(sp) : 0;
     for (let i = 0; i < shown; i++) {
       const s = this.stars[i];
       const tw = 0.55 + 0.45 * Math.sin(sim.clock * (1.6 + (i % 5) * 0.4) + s.tw);
+      const ox = wob ? Math.round(Math.sin(sim.clock * 2.2 + s.y * 0.05) * 2 * wob) : 0;
+      const oy = wob ? Math.round(Math.cos(sim.clock * 1.7 + s.x * 0.05) * 1.5 * wob) : 0;
       ctx.fillStyle = `rgba(255,250,235,${(a * tw).toFixed(2)})`;
-      ctx.fillRect(s.x, s.y, 1, 1);
+      ctx.fillRect(s.x + ox, s.y + oy, 1, 1);
       if (s.big && tw > 0.8) {
-        ctx.fillRect(s.x - 1, s.y, 3, 1);
-        ctx.fillRect(s.x, s.y - 1, 1, 3);
+        ctx.fillRect(s.x + ox - 1, s.y + oy, 3, 1);
+        ctx.fillRect(s.x + ox, s.y + oy - 1, 1, 3);
       }
     }
   }
 
-  /** 별똥별: 650m부터 가끔, 높을수록 자주. 클리어 뒤에는 은하수·행성과 함께 별똥별이 쏟아진다 */
-  private drawSpace(m: number, dt: number, paused: boolean, clear: ClearFrame | null) {
+  /**
+   * 우주 풍경. 650m부터 별똥별이 가끔, 860m부터는 밤하늘과 확실히 다른 우주:
+   * 은하수 띠, 고리 행성·파란 행성, 천천히 지나가는 인공위성, 잦은 별똥별.
+   * 우주 이벤트 연출: 무중력 = 떠다니는 방울, 소행성 접근 = 지나가는 소행성(게이지 쪽은 피함), 중력 이상 = 퍼지는 중력 파동.
+   */
+  private drawSpace(m: number, dt: number, sim: Sim, clear: ClearFrame | null) {
     const { ctx, W, H } = this;
+    const paused = sim.paused;
     const night = clamp01((m - 650) / 150);
-    const deep = clear ? clear.space : 0;
+    const deep = Math.max(clamp01((m - 860) / 40), clear ? 1 : 0);
+    const L = sceneLayout(W, H);
+    const safeRight = L.gauge.x - 30; // 게이지(오른쪽) 앞으로는 아무것도 지나가지 않게
     if (deep > 0) {
       ctx.globalAlpha = deep;
-      // 은하수: 비스듬히 흐르는 옅은 별 띠
-      for (let i = 0; i < 320; i++) {
+      // 은하수: 비스듬히 흐르는 옅은 별 띠 (높이에 따라 천천히 아래로)
+      const drift = ((m - 860) * 0.5) % H;
+      for (let i = 0; i < 260; i++) {
         const t = hash(i + 2000);
         const spread = (hash(i + 2100) - 0.5) * (30 + 34 * hash(i + 2200));
         const x = Math.round(-20 + t * (W + 40) + spread * 0.5);
-        const y = Math.round(H * 0.62 - t * H * 0.55 + spread);
-        ctx.fillStyle = i % 3 === 0 ? 'rgba(236,224,255,0.45)' : 'rgba(214,196,255,0.22)';
+        const y = Math.round((((H * 0.75 - t * H * 0.6 + spread + drift) % H) + H) % H);
+        ctx.fillStyle = i % 3 === 0 ? 'rgba(236,224,255,0.45)' : 'rgba(214,196,255,0.2)';
         ctx.fillRect(x, y, i % 7 === 0 ? 2 : 1, 1);
       }
-      // 고리 행성 (왼쪽 아래)과 작은 파란 행성
-      const px = Math.round(W * 0.18);
-      const py = Math.round(H * 0.68 - deep * H * 0.06);
-      for (let dy = -13; dy <= 13; dy++) {
-        const hw = Math.round(Math.sqrt(169 - dy * dy));
-        ctx.fillStyle = dy > 4 ? V.planetShade : V.planet;
-        ctx.fillRect(px - hw, py + dy, hw * 2 + 1, 1);
+      // 고리 행성 (왼쪽 아래 멀리) — 아주 천천히 내려간다
+      const py = this.skyY(m, 900, 0.18) + Math.round(H * 0.28);
+      const px = Math.round(W * 0.14);
+      if (py > -40 && py < H + 40) {
+        for (let dy = -12; dy <= 12; dy++) {
+          const hw = Math.round(Math.sqrt(144 - dy * dy));
+          ctx.fillStyle = dy > 4 ? V.planetShade : dy < -7 ? '#f8c4d3' : V.planet;
+          ctx.fillRect(px - hw, py + dy, hw * 2 + 1, 1);
+        }
+        ctx.fillStyle = V.ring;
+        ctx.fillRect(px - 22, py + 1, 45, 2);
+        ctx.fillStyle = '#c99a2e';
+        ctx.fillRect(px - 22, py + 3, 8, 1);
+        ctx.fillRect(px + 14, py - 1, 8, 1);
       }
-      ctx.fillStyle = V.ring;
-      ctx.fillRect(px - 24, py + 1, 49, 2);
-      ctx.fillRect(px - 20, py + 3, 8, 1);
-      ctx.fillRect(px + 13, py - 1, 8, 1);
-      const qx = Math.round(W * 0.78);
-      const qy = Math.round(H * 0.6 - deep * H * 0.04);
-      for (let dy = -5; dy <= 5; dy++) {
-        const hw = Math.round(Math.sqrt(25 - dy * dy));
-        ctx.fillStyle = dy > 1 ? '#6fb8d0' : '#a0e0f0';
-        ctx.fillRect(qx - hw, qy + dy, hw * 2 + 1, 1);
+      // 작은 파란 행성 (게이지를 피해 가운데 오른쪽)
+      const qx = Math.round(W * 0.6);
+      const qy = this.skyY(m, 960, 0.12) - Math.round(H * 0.18);
+      if (qy > -10 && qy < H + 10) {
+        for (let dy = -6; dy <= 6; dy++) {
+          const hw = Math.round(Math.sqrt(36 - dy * dy));
+          ctx.fillStyle = dy > 2 ? '#6fb8d0' : dy < -3 ? '#c8f0fa' : '#a0e0f0';
+          ctx.fillRect(qx - hw, qy + dy, hw * 2 + 1, 1);
+        }
+      }
+      // 인공위성: 화면 왼쪽에서 오른쪽으로 천천히 (태양전지판 + 깜빡이는 불빛)
+      const st = ((sim.clock * 9) % (safeRight + 60)) - 30;
+      const sy = Math.round(H * 0.12 + Math.sin(sim.clock * 0.3) * 6);
+      ctx.fillStyle = '#5d7bb0';
+      ctx.fillRect(Math.round(st) - 9, sy - 2, 6, 5);
+      ctx.fillRect(Math.round(st) + 4, sy - 2, 6, 5);
+      ctx.fillStyle = '#9ec9f0';
+      ctx.fillRect(Math.round(st) - 8, sy - 1, 4, 1);
+      ctx.fillRect(Math.round(st) + 5, sy - 1, 4, 1);
+      ctx.fillStyle = '#d8d4e0';
+      ctx.fillRect(Math.round(st) - 3, sy - 1, 7, 3);
+      ctx.fillRect(Math.round(st) - 1, sy - 3, 1, 2);
+      if (Math.floor(sim.clock * 2) % 2 === 0) {
+        ctx.fillStyle = '#ff6b6b';
+        ctx.fillRect(Math.round(st) - 1, sy - 4, 1, 1);
       }
       ctx.globalAlpha = 1;
     }
+
+    // ── 우주 이벤트 연출 ──
+    const sp = sim.phase === 'step2' && sim.altitude >= SPACE.FROM - 20 ? sim.space : null;
+    const ramp = sp ? spaceRamp(sp) : 0;
+    // 소행성 접근: 오른쪽 위(게이지 왼쪽)에서 왼쪽 아래로 지나가는 작은 소행성들. 닿아도 아무 일 없다 (연출).
+    if (!paused && sp?.kind === 'asteroid' && ramp > 0 && Math.random() < 2.6 * dt) {
+      const size = 2 + Math.floor(Math.random() * 4);
+      this.rocks.push({ x: safeRight - Math.random() * 40, y: -8 - Math.random() * 20, vx: -(28 + Math.random() * 30), vy: 22 + Math.random() * 26, size, spin: Math.random() * 6, seed: Math.random() * 100 });
+    }
+    for (const r of this.rocks) {
+      if (!paused) {
+        r.x += r.vx * dt;
+        r.y += r.vy * dt;
+        r.spin += dt * 3;
+      }
+      this.drawRock(r);
+    }
+    this.rocks = this.rocks.filter((r) => r.x > -20 && r.y < H + 20);
+
+    // 중력 이상: 화면 곳곳에서 보라빛 중력 파동이 퍼진다
+    if (sp?.kind === 'gravity' && ramp > 0 && !paused) {
+      this.rippleTimer -= dt;
+      if (this.rippleTimer <= 0) {
+        this.rippleTimer = 0.9;
+        this.ripples.push({ x: 30 + Math.random() * (safeRight - 60), y: H * (0.2 + Math.random() * 0.6), age: 0 });
+      }
+    }
+    for (const rp of this.ripples) {
+      if (!paused) rp.age += dt;
+      const rad = rp.age * 46;
+      const a = Math.max(0, 1 - rp.age / 1.6) * 0.55;
+      ctx.fillStyle = `rgba(201,168,240,${a.toFixed(2)})`;
+      for (let i = 0; i < 40; i++) {
+        if (i % 2) continue;
+        const ang = (i / 40) * Math.PI * 2;
+        ctx.fillRect(Math.round(rp.x + Math.cos(ang) * rad), Math.round(rp.y + Math.sin(ang) * rad * 0.6), 1, 1);
+      }
+    }
+    this.ripples = this.ripples.filter((rp) => rp.age < 1.6);
+
+    // 무중력: 연 둘레에 작은 방울이 천천히 떠오른다
+    if (sp?.kind === 'zeroG' && ramp > 0) {
+      for (let i = 0; i < 7; i++) {
+        const t = (sim.clock * 0.18 + i / 7) % 1;
+        const bx = Math.round(this.lastKite.x - 40 + ((i * 37) % 80) + Math.sin(sim.clock + i) * 4);
+        const by = Math.round(this.lastKite.y + 50 - t * 110);
+        ctx.fillStyle = `rgba(200,230,255,${(0.55 * Math.sin(t * Math.PI) * ramp).toFixed(2)})`;
+        ctx.fillRect(bx, by, 3, 3);
+        ctx.fillStyle = `rgba(255,255,255,${(0.7 * Math.sin(t * Math.PI) * ramp).toFixed(2)})`;
+        ctx.fillRect(bx, by, 1, 1);
+      }
+    }
+
+    // 별똥별
     if (night <= 0 && deep <= 0) {
       this.meteors = [];
       return;
     }
-    const rate = 0.25 + 0.75 * night + deep * 3;
+    const rate = 0.25 + 0.75 * night + deep * 1.6;
     if (!paused && Math.random() < rate * dt) {
-      this.meteors.push({ x: W * (0.3 + Math.random() * 0.8), y: Math.random() * H * 0.5, life: 1, speed: 110 + Math.random() * 70 });
+      this.meteors.push({ x: W * (0.3 + Math.random() * 0.6), y: Math.random() * H * 0.5, life: 1, speed: 110 + Math.random() * 70 });
     }
     for (const s of this.meteors) {
       if (!paused) {
@@ -651,24 +791,44 @@ export class Renderer {
     this.meteors = this.meteors.filter((s) => s.life > 0);
   }
 
+  /** 소행성 한 개: 울퉁불퉁한 회갈색 돌 + 밝은 위쪽 + 짧은 꼬리 */
+  private drawRock(r: Rock) {
+    const { ctx } = this;
+    const x = Math.round(r.x);
+    const y = Math.round(r.y);
+    const s = r.size;
+    ctx.fillStyle = 'rgba(255,214,140,0.35)';
+    for (let i = 1; i <= 4; i++) ctx.fillRect(x + i * 2, y - i * 2, 1, 1);
+    for (let dy = -s; dy <= s; dy++) {
+      const bump = Math.round(hash(r.seed + dy) * 1.5);
+      const hw = Math.max(1, Math.round(Math.sqrt(Math.max(0, s * s - dy * dy))) - bump + 1);
+      ctx.fillStyle = dy < -s / 2 ? '#c7b49a' : dy > s / 2 ? '#6e5a4c' : '#9a8470';
+      ctx.fillRect(x - hw, y + dy, hw * 2, 1);
+    }
+    if (s >= 3) {
+      ctx.fillStyle = '#6e5a4c';
+      ctx.fillRect(x + Math.round(Math.sin(r.spin) * (s - 2)), y + Math.round(Math.cos(r.spin) * (s - 2)), 1, 1);
+    }
+  }
+
   /**
-   * 달과 달토끼. 740m 즈음 위에서 내려오기 시작해 800m엔 떡방아 찧는 토끼가 보이고,
-   * 1000m에 연 바로 왼쪽 아래 제자리에 와서 조금 커진다(다가옴). 토끼는 달 표면에 새겨진 회색 톤.
+   * 달과 달토끼. 740m 즈음 화면 위에서 들어와 화면 왼쪽(연을 가리지 않는 자리)을 지나 아래로 사라진다.
+   * 860m 즈음 연과 나란해지고, 그때 달토끼가 떡방아를 멈추고 연을 바라본 뒤 손을 흔든다.
+   * 달·토끼는 1배로 그린 뒤 배율 1로 붙인다 (도트가 흐려지지 않게).
    */
-  private drawMoon(m: number, clock: number, clear: ClearFrame | null) {
+  private drawMoon(m: number, clock: number) {
     const { ctx, H } = this;
     if (m < MOON_APPEAR) return;
     const moon = moonAt(m, H);
     const r = MOON.r;
-    const reach = (r + 30) * moon.zoom;
-    if (moon.y + reach < 0 || moon.y - reach > H) return;
-    const { x: cx, y: cy, zoom } = moon;
+    if (moon.y + r + 40 < 0 || moon.y - r - 40 > H) return;
+    const { x: cx, y: cy } = moon;
 
-    // 달빛: 겹겹이 옅어지는 둥근 빛 (1000m에 가까울수록, 클리어 때 더 밝게)
-    const glow = clear ? clear.glow : 0.35 + 0.65 * clamp01((m - 850) / 150);
+    // 달빛: 겹겹이 옅어지는 둥근 빛
+    const glow = 0.5 + 0.5 * clamp01((m - 800) / 80);
     const breathe = 0.85 + 0.15 * Math.sin(clock * 2.2);
-    for (const [extra, alpha] of [[30, 0.045], [20, 0.07], [11, 0.1]] as const) {
-      const rr = Math.round((r + extra) * zoom);
+    for (const [extra, alpha] of [[26, 0.045], [17, 0.07], [9, 0.1]] as const) {
+      const rr = r + extra;
       ctx.fillStyle = `rgba(255,240,190,${(alpha * (0.6 + glow) * breathe).toFixed(3)})`;
       for (let dy = -rr; dy <= rr; dy += 2) {
         const hw = Math.round(Math.sqrt(Math.max(0, rr * rr - dy * dy)));
@@ -676,8 +836,7 @@ export class Renderer {
       }
     }
 
-    // 달 본체·토끼는 1배로 그린 뒤 정수 픽셀 그대로 확대해 붙인다 (도트가 뭉개지지 않게)
-    const size = r * 2 + 2;
+    const size = moonCanvasSize();
     const mc = this.moonCanvas;
     if (mc.width !== size) {
       mc.width = size;
@@ -686,66 +845,65 @@ export class Renderer {
     const g = mc.getContext('2d')!;
     g.imageSmoothingEnabled = false;
     g.clearRect(0, 0, size, size);
-    const c = r + 1;
-    for (let dy = -r; dy <= r; dy++) {
-      const hw = Math.round(Math.sqrt(r * r - dy * dy));
-      g.fillStyle = V.moon;
-      g.fillRect(c - hw, c + dy, hw * 2 + 1, 1);
-    }
-    for (const [dx, dy, s] of [[-28, -18, 7], [16, -30, 5], [-34, 14, 5], [30, 22, 5], [-14, -36, 4], [24, -8, 4], [-20, 38, 4]] as const) {
-      this.craterDisc(g, c + dx, c + dy, s);
-    }
-    drawMoonRabbit(g, c + RABBIT_FEET.x, c + RABBIT_FEET.y, clear ? clear.pose : POUNDING(clock));
-    const dw = Math.round(size * zoom);
-    ctx.drawImage(mc, cx - Math.round(dw / 2), cy - Math.round(dw / 2), dw, dw);
+    const c = MOON_ART.r + 1 + MOON_PAD;
+    drawMoonDisc(g, c);
+    drawRabbitScene(g, c, rabbitPoseAt(m, clock));
+    ctx.drawImage(mc, cx - c, cy - c);
   }
 
-  /** 화면 반짝임과 '클리어!' 배너 */
-  private drawClearOverlay(f: ClearFrame) {
+  /** 화면 반짝임 + 클리어 별빛 (문구는 화면 위 UI가 띄운다) */
+  private drawClearOverlay(f: ClearFrame, clock: number) {
     const { ctx, W, H } = this;
     if (f.flash > 0) {
       ctx.fillStyle = `rgba(255,248,220,${(f.flash * 0.55).toFixed(3)})`;
       ctx.fillRect(0, 0, W, H);
     }
-    if (f.banner <= 0) return;
-    const s = Math.max(0.05, easeOutBack(f.banner));
+    if (f.starburst <= 0) return;
+    // 별빛이 가운데에서 퍼진다: 둥근 빛 + 사방으로 뻗는 별 줄기 + 반짝이는 별가루
     const cx = Math.round(W / 2);
-    const cy = Math.round(H * 0.46);
-    const bw = 196;
-    const bh = 64;
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.scale(s, s);
-    // 도트 띠 배너: 남색 테두리 + 크림 바탕 + 양끝 리본 꼬리
-    ctx.fillStyle = '#3b2d6b';
-    ctx.fillRect(-bw / 2 - 14, -10, 16, 28);
-    ctx.fillRect(bw / 2 - 2, -10, 16, 28);
-    ctx.fillStyle = '#d9453f';
-    ctx.fillRect(-bw / 2 - 12, -8, 12, 24);
-    ctx.fillRect(bw / 2, -8, 12, 24);
-    ctx.fillStyle = '#3b2d6b';
-    ctx.fillRect(-bw / 2 - 2, -bh / 2 - 2, bw + 4, bh + 4);
-    ctx.fillStyle = '#fff8ec';
-    ctx.fillRect(-bw / 2, -bh / 2, bw, bh);
-    ctx.fillStyle = '#e9c99a';
-    ctx.fillRect(-bw / 2, bh / 2 - 4, bw, 4);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#d9453f';
-    ctx.font = '26px Jua, sans-serif';
-    ctx.fillText('클리어!', 0, -8);
-    ctx.fillStyle = '#3b2d6b';
-    ctx.font = '12px Jua, sans-serif';
-    ctx.fillText('1000m 달성 · 달토끼를 만났어요', 0, 17);
-    ctx.restore();
-  }
-
-  /** 크레이터 하나: 회색 원 + 아래쪽 깊은 그림자 + 위쪽 밝은 테두리 */
-  private craterDisc(g: CanvasRenderingContext2D, x: number, y: number, size: number) {
-    for (let yy = -size; yy <= size; yy++) {
-      const hw = Math.round(Math.sqrt(size * size - yy * yy));
-      g.fillStyle = yy < -size + 2 ? V.craterRim : yy > size - 3 ? V.craterDeep : V.crater;
-      g.fillRect(x - hw, y + yy, hw * 2, 1);
+    const cy = Math.round(H * 0.4);
+    const t = f.starburst;
+    const ease = 1 - Math.pow(1 - t, 3);
+    const rad = 10 + ease * 120;
+    const fade = t < 1 ? 1 : 0.6 + 0.4 * Math.sin(clock * 2);
+    // 가운데 따뜻한 빛: 작은 원 몇 겹 (넓은 원판은 회색으로 탁해 보여서 쓰지 않는다)
+    for (const [rr, al] of [[16, 0.1], [10, 0.16], [5, 0.3]] as const) {
+      const r2 = Math.round(rr * (0.6 + 0.4 * ease));
+      ctx.fillStyle = `rgba(255,236,170,${(al * fade).toFixed(3)})`;
+      for (let dy = -r2; dy <= r2; dy++) {
+        const hw = Math.round(Math.sqrt(Math.max(0, r2 * r2 - dy * dy)));
+        ctx.fillRect(cx - hw, cy + dy, hw * 2 + 1, 1);
+      }
+    }
+    // 퍼져 나가는 별 고리
+    const ring = Math.round(rad);
+    for (let i = 0; i < 48; i++) {
+      const ang = (i / 48) * Math.PI * 2;
+      if (t >= 1 || i % 2) continue;
+      ctx.fillStyle = `rgba(255,248,215,${(0.7 * (1 - t)).toFixed(2)})`;
+      ctx.fillRect(Math.round(cx + Math.cos(ang) * ring), Math.round(cy + Math.sin(ang) * ring * 0.8), 1, 1);
+    }
+    for (let i = 0; i < 16; i++) {
+      const ang = (i / 16) * Math.PI * 2 + clock * 0.15;
+      const len = rad * (i % 2 ? 0.55 : 0.9);
+      for (let d = 6; d < len; d += 3) {
+        const a = (1 - d / len) * 0.8 * fade;
+        ctx.fillStyle = `rgba(255,250,225,${a.toFixed(2)})`;
+        ctx.fillRect(Math.round(cx + Math.cos(ang) * d), Math.round(cy + Math.sin(ang) * d), 1, 1);
+      }
+    }
+    for (let i = 0; i < 46; i++) {
+      const ang = hash(i + 700) * Math.PI * 2;
+      const d = ease * (40 + hash(i + 720) * 110);
+      const tw = 0.5 + 0.5 * Math.sin(clock * 6 + i);
+      const x = Math.round(cx + Math.cos(ang) * d);
+      const y = Math.round(cy + Math.sin(ang) * d * 0.8);
+      ctx.fillStyle = i % 3 === 0 ? `rgba(201,228,255,${tw.toFixed(2)})` : i % 3 === 1 ? `rgba(255,240,170,${tw.toFixed(2)})` : `rgba(231,212,255,${tw.toFixed(2)})`;
+      ctx.fillRect(x, y, 1, 1);
+      if (i % 5 === 0 && tw > 0.6) {
+        ctx.fillRect(x - 1, y, 3, 1);
+        ctx.fillRect(x, y - 1, 1, 3);
+      }
     }
   }
 
@@ -957,8 +1115,9 @@ export class Renderer {
       ctx.fillStyle = V.string;
       let fx = ax;
       let fy = ay;
-      if (clear.grip) {
-        const g = clear.grip;
+      const grip = clear.arm?.holding ? clear.arm.to : null;
+      if (grip) {
+        const g = grip;
         const n1 = Math.max(2, Math.ceil(Math.hypot(g.x - ax, g.y - ay)));
         for (let i = 0; i <= n1; i++) ctx.fillRect(Math.round(ax + ((g.x - ax) * i) / n1), Math.round(ay + ((g.y - ay) * i) / n1), 1, 1);
         fx = g.x;
@@ -1105,132 +1264,186 @@ export class Renderer {
     }
   }
 
-  /** 조작 게이지: 반 해상도 캔버스에 예전 도트 크기대로 그린 뒤 2배로 붙인다 */
+  /**
+   * 조작 게이지 (STEP 1 가로 막대와 같은 디자인): 나무 틀 + 남색 칸 + 초록 성공 영역 + 금색 막대(진한 테두리).
+   * 내 막대의 색은 바람과 관계없이 늘 같다. 바람·우주 이벤트는 틀 위 아이콘 배지와 작은 효과(떨림·화살표·물결)로 보여 준다.
+   * 왼쪽 얇은 막대는 '균형'(연이 버티는 힘): 초록 → 노랑 → 빨강, 다 닳으면 연이 떨어진다. 위에 작은 연 아이콘.
+   */
   private drawGauge(sim: Sim, r: { x: number; y: number; w: number; h: number }) {
     const gc = this.gaugeCanvas;
     const pad = 12;
+    const padTop = 22;
     const gw = r.w + pad * 2;
-    const gh = r.h + pad * 2;
+    const gh = r.h + pad + padTop;
     if (gc.width !== gw || gc.height !== gh) {
       gc.width = gw;
       gc.height = gh;
     }
     const ctx = gc.getContext('2d')!;
+    ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, gw, gh);
     const x = pad;
-    const y = pad;
+    const y = padTop;
     const { w, h } = r;
     const toY = (v: number) => y + h - Math.round(v * h);
+    const clock = sim.clock;
 
-    // 나무 틀
+    // 나무 틀 (밝은 위·왼쪽 결 + 진한 안쪽 테두리) — STEP 1 가로 막대와 같은 틀
     ctx.fillStyle = P.gaugeFrame;
-    ctx.fillRect(x - 2, y - 2, w + 4, h + 4);
+    ctx.fillRect(x - 3, y - 3, w + 6, h + 6);
     ctx.fillStyle = P.gaugeFrameLight;
-    ctx.fillRect(x - 2, y - 2, w + 4, 1);
-    ctx.fillRect(x - 2, y - 2, 1, h + 4);
+    ctx.fillRect(x - 3, y - 3, w + 6, 1);
+    ctx.fillRect(x - 3, y - 3, 1, h + 6);
+    ctx.fillStyle = P.gaugeInner;
+    ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
     ctx.fillStyle = P.gaugeTrack;
     ctx.fillRect(x, y, w, h);
     ctx.fillStyle = P.gaugeTrackLine;
     for (let ly = y + 4; ly < y + h; ly += 6) ctx.fillRect(x + 1, ly, w - 2, 1);
 
-    // 바람 종류에 따라 막대·구간 색과 떨림이 바뀐다
-    //   돌풍: 기준 구간이 빨갛게 + 떨림 / 강풍: 내 막대가 빨갛게 + 떨림
-    //   순풍: 내 막대가 연두색 / 역풍: 내 막대가 검게 + 가운데 무게추
     const ev = sim.windEvent;
     const wind = ev.stage === 'active' ? ev.kind : 'normal';
+    const sp = sim.space.kind !== 'none' && spaceRamp(sim.space) > 0 && sim.altitude >= SPACE.FROM - 20 ? sim.space.kind : 'none';
     const tremble = (seed: number) => {
-      const f = Math.floor(sim.clock * 28 + seed);
+      const f = Math.floor(clock * 28 + seed);
       return { dx: f % 2 === 0 ? 1 : -1, dy: f % 3 === 0 ? 1 : 0 };
     };
 
+    // ── 초록 성공 영역 (늘 초록. 돌풍이면 떨리고, 소행성이면 좁아지는 화살표, 중력 이상이면 위아래 화살표) ──
     const z = sim.zone;
     const zc = zoneCenterNow(z);
-    const gust = wind === 'gust';
-    const zt = gust ? tremble(0) : { dx: 0, dy: 0 };
+    const zt = wind === 'gust' ? tremble(0) : { dx: 0, dy: 0 };
     const zTop = toY(zc + z.size / 2) + zt.dy;
     const zBot = toY(zc - z.size / 2) + zt.dy;
     const hot = sim.overlap > 0;
-    ctx.fillStyle = gust ? (hot ? P.zoneGustHot : P.zoneGust) : hot ? P.zoneHot : P.zone;
+    ctx.fillStyle = P.zoneEdge;
+    ctx.fillRect(x + zt.dx, zTop - 1, w, zBot - zTop + 2);
+    ctx.fillStyle = hot ? P.zoneHot : P.zone;
     ctx.fillRect(x + 1 + zt.dx, zTop, w - 2, zBot - zTop);
-    ctx.fillStyle = 'rgba(52,64,90,0.35)';
+    ctx.fillStyle = P.zoneStripe;
     for (let ly = zTop + 2; ly < zBot - 1; ly += 3) ctx.fillRect(x + 3 + zt.dx, ly, w - 6, 1);
-
-    const b = sim.bar;
-    const bt = wind === 'strong' ? tremble(1) : { dx: 0, dy: 0 };
-    const bTop = toY(b.pos + b.size) + bt.dy;
-    const bBot = toY(b.pos) + bt.dy;
-    const bx0 = x + bt.dx;
-    const golden = sim.combo.tier === 'perfect' || sim.combo.tier === 'combo';
-    const look =
-      wind === 'strong'
-        ? { edge: P.barStrongEdge, fill: P.barStrong }
-        : wind === 'tailwind'
-          ? { edge: P.barTailEdge, fill: P.barTail }
-          : wind === 'headwind'
-            ? { edge: P.barHeadEdge, fill: P.barHead }
-            : { edge: P.barEdge, fill: golden && Math.floor(sim.clock * 6) % 2 === 0 ? P.barHot : P.bar };
-    ctx.fillStyle = look.edge;
-    ctx.fillRect(bx0 + 2, bTop, w - 4, bBot - bTop);
-    ctx.fillStyle = look.fill;
-    ctx.fillRect(bx0 + 3, bTop + 1, w - 6, bBot - bTop - 2);
-    const mid = Math.round((bTop + bBot) / 2);
-    const cx0 = bx0 + Math.round(w / 2);
-    if (wind === 'headwind') {
-      ctx.fillStyle = P.weightRing;
-      ctx.fillRect(cx0 - 1, mid - 4, 2, 1);
-      ctx.fillRect(cx0 - 2, mid - 3, 1, 1);
-      ctx.fillRect(cx0 + 1, mid - 3, 1, 1);
-      ctx.fillStyle = P.weight;
-      ctx.fillRect(cx0 - 1, mid - 2, 2, 1);
-      ctx.fillRect(cx0 - 2, mid - 1, 4, 1);
-      ctx.fillRect(cx0 - 3, mid, 6, 2);
-      ctx.fillStyle = P.weightRing;
-      ctx.fillRect(cx0 - 3, mid + 2, 6, 1);
-    } else {
-      ctx.fillStyle = wind === 'strong' ? P.barStrongEdge : P.red;
-      ctx.fillRect(cx0 - 2, mid - 2, 4, 4);
-      ctx.fillStyle = look.fill;
-      ctx.fillRect(cx0 - 1, mid - 1, 2, 2);
+    if (sp === 'asteroid') {
+      // 좁아짐: 위·아래 가장자리에서 안쪽을 가리키는 작은 주황 화살표
+      ctx.fillStyle = '#f0904e';
+      for (const [yy, dir] of [[zTop - 4, 1], [zBot + 3, -1]] as const) {
+        ctx.fillRect(x + w / 2 - 3, yy, 6, 1);
+        ctx.fillRect(x + w / 2 - 2, yy + dir, 4, 1);
+        ctx.fillRect(x + w / 2 - 1, yy + dir * 2, 2, 1);
+      }
+    }
+    if (sp === 'gravity') {
+      // 위아래로 오가는 구간: 가장자리에 보라 물결 + 움직이는 쪽 화살표
+      const goingUp = Math.cos((clock * Math.PI * 2) / SPACE.GRAVITY.wavePeriod) > 0;
+      ctx.fillStyle = '#c9a8f0';
+      for (let i = 0; i < w; i += 2) ctx.fillRect(x + i, (goingUp ? zTop - 3 : zBot + 2) + ((i + Math.floor(clock * 8)) % 4 < 2 ? 0 : 1), 1, 1);
+      ctx.fillStyle = '#7d5cc4';
+      const ay = goingUp ? zTop - 7 : zBot + 5;
+      const d = goingUp ? 1 : -1;
+      ctx.fillRect(x + w / 2 - 1, ay, 2, 1);
+      ctx.fillRect(x + w / 2 - 2, ay + d, 4, 1);
+      ctx.fillRect(x + w / 2 - 3, ay + d * 2, 6, 1);
     }
 
-    // 균형 게이지 (왼쪽 얇은 막대)
-    const bx = x - 8;
+    // ── 내 막대: 늘 같은 금색 + 진한 테두리 + 빛 + 빨간 가운데 점 (초록 영역과 확실히 구분) ──
+    const b = sim.bar;
+    const bt = wind === 'strong' ? tremble(1) : { dx: 0, dy: 0 };
+    const zeroFloat = sp === 'zeroG' ? Math.round(Math.sin(clock * 3) * 1) : 0;
+    const bTop = toY(b.pos + b.size) + bt.dy + zeroFloat;
+    const bBot = toY(b.pos) + bt.dy + zeroFloat;
+    const bx0 = x + bt.dx;
+    const golden = (sim.combo.tier === 'perfect' || sim.combo.tier === 'combo') && Math.floor(clock * 6) % 2 === 0;
+    ctx.fillStyle = P.barOutline;
+    ctx.fillRect(bx0 + 1, bTop - 1, w - 2, bBot - bTop + 2);
+    ctx.fillStyle = golden ? '#ffe27a' : P.barFill;
+    ctx.fillRect(bx0 + 2, bTop, w - 4, bBot - bTop);
+    ctx.fillStyle = P.barShine;
+    ctx.fillRect(bx0 + 2, bTop, w - 4, 1);
+    ctx.fillRect(bx0 + 2, bTop, 1, bBot - bTop);
+    ctx.fillStyle = P.barShade;
+    ctx.fillRect(bx0 + 2, bBot - 1, w - 4, 1);
+    const mid = Math.round((bTop + bBot) / 2);
+    const cx0 = bx0 + Math.round(w / 2);
+    ctx.fillStyle = P.barOutline;
+    ctx.fillRect(cx0 - 2, mid - 2, 4, 4);
+    ctx.fillStyle = P.red;
+    ctx.fillRect(cx0 - 1, mid - 1, 2, 2);
+
+    // 바람 효과 표시 (막대 색 대신): 역풍 = 막대 아래로 밀리는 화살표, 순풍 = 위로 오르는 반짝, 강풍 = 옆 바람결
+    if (wind === 'headwind') {
+      ctx.fillStyle = '#e0675d';
+      const ay = bBot + 2 + (Math.floor(clock * 6) % 3);
+      ctx.fillRect(cx0 - 3, ay, 6, 1);
+      ctx.fillRect(cx0 - 2, ay + 1, 4, 1);
+      ctx.fillRect(cx0 - 1, ay + 2, 2, 1);
+    } else if (wind === 'tailwind') {
+      ctx.fillStyle = '#c4e8c0';
+      const t = (clock * 1.5) % 1;
+      ctx.fillRect(x - 1, Math.round(bBot - t * (bBot - bTop + 8)), 1, 2);
+      ctx.fillRect(x + w, Math.round(bBot - ((t + 0.5) % 1) * (bBot - bTop + 8)), 1, 2);
+    } else if (wind === 'strong') {
+      ctx.fillStyle = 'rgba(255,255,255,0.8)';
+      for (let i = 0; i < 3; i++) {
+        const yy = bTop + ((i * 7 + Math.floor(clock * 20)) % Math.max(1, bBot - bTop));
+        ctx.fillRect(x - 6 - (i % 2) * 2, yy, 4, 1);
+      }
+    }
+    if (sp === 'zeroG') {
+      // 둥실 방울이 칸 안에서 천천히 떠오른다
+      ctx.fillStyle = 'rgba(158,201,240,0.7)';
+      for (let i = 0; i < 4; i++) {
+        const t = (clock * 0.25 + i / 4) % 1;
+        ctx.fillRect(x + 2 + ((i * 5) % (w - 4)), Math.round(y + h - t * h), 2, 2);
+      }
+    }
+
+    // ── 균형 게이지 (왼쪽): 연이 버티는 힘 ──
+    const bx = x - 10;
     ctx.fillStyle = P.gaugeFrame;
-    ctx.fillRect(bx - 1, y - 2, 5, h + 4);
+    ctx.fillRect(bx - 2, y - 3, 8, h + 6);
+    ctx.fillStyle = P.gaugeFrameLight;
+    ctx.fillRect(bx - 2, y - 3, 8, 1);
+    ctx.fillStyle = P.gaugeInner;
+    ctx.fillRect(bx - 1, y - 1, 6, h + 2);
     ctx.fillStyle = P.gaugeTrack;
-    ctx.fillRect(bx, y, 3, h);
+    ctx.fillRect(bx, y, 4, h);
     const bal = sim.balance;
-    const blink = bal < 0.25 && Math.floor(sim.clock * 6) % 2 === 0;
+    const blink = bal < 0.25 && Math.floor(clock * 6) % 2 === 0;
     ctx.fillStyle = bal > 0.5 ? P.good : bal > 0.25 ? P.warn : blink ? P.snow : P.bad;
     const bh = Math.round(bal * h);
-    ctx.fillRect(bx, y + h - bh, 3, bh);
+    ctx.fillRect(bx, y + h - bh, 4, bh);
+    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+    ctx.fillRect(bx, y + h - bh, 1, bh);
+    // 위에 작은 연 아이콘 (= 연의 균형)
+    const kx = bx + 2;
+    const ky = y - 9;
+    ctx.fillStyle = P.barOutline;
+    ctx.fillRect(kx - 3, ky - 1, 6, 6);
+    ctx.fillStyle = '#f4efe4';
+    ctx.fillRect(kx - 2, ky, 4, 4);
+    ctx.fillStyle = P.red;
+    ctx.fillRect(kx - 2, ky, 4, 1);
+    ctx.fillStyle = bal > 0.25 ? '#5d7bb0' : P.red;
+    ctx.fillRect(kx - 1, ky + 1, 2, 2);
+
+    // ── 이벤트 아이콘 배지 (틀 위 가운데) ──
+    const icon = sp !== 'none' ? sp : wind !== 'normal' ? wind : ev.stage === 'warning' && ev.kind !== 'normal' ? ev.kind : null;
+    if (icon) {
+      const pending = ev.stage === 'warning' && sp === 'none';
+      if (!pending || Math.floor(clock * 4) % 2 === 0) {
+        const ix = x + Math.round(w / 2) - 6;
+        const iy = y - 19;
+        const tone = sp !== 'none' ? '#7d5cc4' : icon === 'tailwind' ? '#3f8a4c' : '#a8322b';
+        ctx.fillStyle = tone;
+        ctx.fillRect(ix - 2, iy - 2, 16, 16);
+        ctx.fillStyle = '#fff8ec';
+        ctx.fillRect(ix - 1, iy - 1, 14, 14);
+        ctx.drawImage(eventIcon(icon as EventIconKey), ix, iy);
+      }
+    }
 
     // 처음 나타날 때 오른쪽에서 미끄러져 들어온다
     const appear = sim.phase === 'step2' ? Math.min(1, sim.phaseTime / 0.35) : 1;
     const slide = Math.round(Math.pow(1 - appear, 3) * 68);
-    this.ctx.drawImage(gc, r.x - pad * S + slide, r.y - pad * S, gw * S, gh * S);
-
-    // 막대가 초록 구간에 연속으로 머문 시간: 게이지(기준 구간 + 내 막대) 틀 바로 위에 고정
-    const st = sim.combo.streak;
-    if (sim.phase === 'step2' && st >= 0.3) {
-      const c = this.ctx;
-      const combo = sim.combo.combo;
-      const label = combo > 0 ? `연속 ${st.toFixed(1)}초 · 콤보 ×${combo}` : `연속 ${st.toFixed(1)}초`;
-      c.font = '10px Jua, sans-serif';
-      const lw = Math.ceil(c.measureText(label).width) + 8;
-      const lh = 13;
-      const cx = r.x - pad * S + slide + (x + w / 2) * S;
-      const lx = Math.round(clampN(cx - lw / 2, 2, this.W - lw - 2));
-      const ly = Math.round(Math.max(2, r.y - 2 * S - lh - 3));
-      // 배경 없이 흰 글씨 (하늘 위에서도 읽히게 진한 테두리만)
-      const tx = lx + Math.round(lw / 2);
-      const ty = ly + Math.round(lh / 2) + 1;
-      c.textAlign = 'center';
-      c.textBaseline = 'middle';
-      c.fillStyle = 'rgba(40,30,80,0.85)';
-      for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) c.fillText(label, tx + dx, ty + dy);
-      c.fillStyle = '#ffffff';
-      c.fillText(label, tx, ty);
-    }
+    this.ctx.drawImage(gc, r.x - pad * S + slide, r.y - padTop * S, gw * S, gh * S);
   }
 }

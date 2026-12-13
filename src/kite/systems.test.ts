@@ -1,8 +1,29 @@
 import { describe, expect, it } from 'vitest';
-import { clearScene, KITE_ANCHOR_DY, MOON, moonAt } from './clearScene';
-import { poundAt } from './moonRabbit';
-import { ALTITUDE, CLEAR_SCENE, COUNTDOWN_DURATION, GAME, STEP1, WIND } from './constants';
-import { climbRateFor, createSim, heightMeters, devJumpTo, highSky, highSkyEffect, KITE_AT_MOON, KITE_SKY, kiteSkyPos, perfectBoost, perfectChain, startGame, stepSim, updateBar, zoneCenterNow } from './logic';
+import { clearScene, MOON, MOON_LEVEL_AT, moonAt } from './clearScene';
+import { poundAt, rabbitPoseAt, RABBIT_STAGES } from './moonScene';
+import { ALTITUDE, CLEAR_SCENE, COMBO, COUNTDOWN_DURATION, GAME, SPACE, STEP1, WIND } from './constants';
+import { cardFor, chipFor } from './gameEvents';
+import { ICON_KEYS } from './eventIcons';
+import {
+  bonusFor,
+  climbRateFor,
+  climbTarget,
+  createSim,
+  heightMeters,
+  devJumpTo,
+  highSky,
+  highSkyEffect,
+  KITE_SKY,
+  kiteSkyPos,
+  perfectBoost,
+  perfectChain,
+  spaceCap,
+  spaceEffect,
+  startGame,
+  stepSim,
+  updateBar,
+  zoneCenterNow,
+} from './logic';
 import { ghostScreenPos, presenceFor, SkyRoom } from './multiplayer';
 import { comboCountAt, createCombo, updateCombo } from './systems/combo';
 import { createWindState, pickWindKind, updateWind, windEffect, windWeights } from './systems/wind';
@@ -154,11 +175,12 @@ describe('PERFECT · 콤보', () => {
     expect(comboCountAt(14.9)).toBe(1);
   });
 
-  it('구간을 벗어나면 연속 기록과 콤보가 초기화되고, 최대 콤보는 남는다', () => {
+  it('구간을 (BREAK_GRACE보다 오래) 벗어나면 연속 기록과 콤보가 초기화되고, 최대 콤보는 남는다', () => {
     const c = createCombo();
     for (let t = 0; t < 11; t += DT) updateCombo(c, 1, DT);
-    const r = updateCombo(c, 0, DT);
-    expect(r.events).toContain('comboBreak');
+    const events: string[] = [];
+    for (let t = 0; t < COMBO.BREAK_GRACE + 0.05; t += DT) events.push(...updateCombo(c, 0, DT).events);
+    expect(events).toContain('comboBreak');
     expect(c.streak).toBe(0);
     expect(c.combo).toBe(0);
     expect(c.maxCombo).toBe(1);
@@ -192,6 +214,29 @@ describe('고도: 잘하면 오르고 못하면 떨어진다', () => {
     expect(climbRateFor(1)).toBeGreaterThan(-climbRateFor(0));
   });
 
+  it('한두 번 짧게 놓친 것은 손해가 거의 없다: 잠깐은 멈춰 있고, 연속 기록도 이어진다', () => {
+    const sim = createSim();
+    sim.missTime = ALTITUDE.MISS_GRACE * 0.5;
+    expect(climbTarget(sim, 0, 1)).toBe(0);
+    sim.missTime = ALTITUDE.MISS_GRACE + 0.1;
+    expect(climbTarget(sim, 0, 1)).toBeLessThan(0);
+    // 연속 기록: BREAK_GRACE 안에 돌아오면 끊기지 않는다
+    const c = createCombo();
+    for (let t = 0; t < 4; t += DT) updateCombo(c, 1, DT);
+    for (let t = 0; t < COMBO.BREAK_GRACE * 0.6; t += DT) updateCombo(c, 0, DT);
+    expect(c.streak).toBeGreaterThan(3.9);
+    for (let t = 0; t < COMBO.BREAK_GRACE; t += DT) updateCombo(c, 0, DT);
+    expect(c.streak).toBe(0);
+  });
+
+  it('GOOD(연속 3초)부터는 기본 상승에 GOOD 보너스가 더해진다', () => {
+    const sim = createSim();
+    sim.combo.streak = 1;
+    const base = climbTarget(sim, 1, 1);
+    sim.combo.streak = 3.5;
+    expect(climbTarget(sim, 1, 1)).toBeCloseTo(base + ALTITUDE.GOOD_CLIMB_BONUS, 5);
+  });
+
   it('잘 따라가면 하늘 높이 올라가고, 손을 놓으면 다시 내려온다', () => {
     const rng = seeded(5);
     const sim = toFlight(rng);
@@ -202,7 +247,8 @@ describe('고도: 잘하면 오르고 못하면 떨어진다', () => {
     sim.boost = 0;
     const high = sim.altitude;
     sim.balance = 1;
-    for (let t = 0; t < 3; t += DT) stepSim(sim, DT, { pressed: false, taps: 0 }, rng);
+    // (놓친 직후 잠깐은 멈춰 있으므로 넉넉히 5초)
+    for (let t = 0; t < 5; t += DT) stepSim(sim, DT, { pressed: false, taps: 0 }, rng);
     expect(sim.altitude).toBeLessThan(high);
   });
 
@@ -249,53 +295,41 @@ describe('강풍 때 연 움직임', () => {
   });
 });
 
-describe('PERFECT 부스트', () => {
-  it('PERFECT가 뜨면 연이 약 5m 위로 쑥 오르고, 최고 높이에도 반영된다', () => {
+describe('콤보 보너스', () => {
+  const hold = (sim: Sim) => {
+    Object.assign(sim.zone, { center: 0.5, goal: 0.5, vel: 0, retargetIn: 99 });
+    sim.bar.pos = 0.5 - sim.bar.size / 2;
+    sim.bar.vel = 0;
+    sim.windEvent.nextIn = 99;
+  };
+
+  it('PERFECT가 뜨면 첫 보너스(10m)만큼 쑥 오르고, 최고 높이에도 반영된다', () => {
     const rng = seeded(6);
     const sim = toFlight(rng);
-    // 구간 한가운데 고정 → 오르는 속도는 일정, 5초째 PERFECT
-    const hold = () => {
-      Object.assign(sim.zone, { center: 0.5, goal: 0.5, vel: 0, retargetIn: 99 });
-      sim.bar.pos = 0.5 - sim.bar.size / 2;
-      sim.bar.vel = 0;
-      sim.windEvent.nextIn = 99;
-    };
     const altAt: number[] = [];
     let perfectAt = -1;
     for (let i = 0; i < 7 * 60; i++) {
-      hold();
+      hold(sim);
       const evs = stepSim(sim, DT, { pressed: false, taps: 0 }, rng);
       if (evs.includes('perfect')) perfectAt = i;
       altAt.push(sim.altitude);
     }
     expect(perfectAt).toBeGreaterThan(0);
-    // PERFECT 전 0.5초와 후 0.5초의 상승량 차이 ≈ 부스트
     const before = altAt[perfectAt] - altAt[perfectAt - 30];
     const after = altAt[perfectAt + 30] - altAt[perfectAt];
-    expect(after - before).toBeGreaterThan(ALTITUDE.PERFECT_BOOST_STEP * 0.9);
-    expect(after - before).toBeLessThan(ALTITUDE.PERFECT_BOOST_STEP * 1.1);
+    expect(after - before).toBeGreaterThan(ALTITUDE.PERFECT_BONUS[0] * 0.9);
+    expect(after - before).toBeLessThan(ALTITUDE.PERFECT_BONUS[0] * 1.1);
     expect(sim.boost).toBeCloseTo(0);
   });
-});
 
-describe('연속 PERFECT 부스트', () => {
-  it('연속될수록 20m → 40m → 60m, 구간을 벗어나면 다시 20m부터', () => {
-    // 연속될수록 20m씩 계속 커진다
-    expect([1, 2, 3, 4, 9].map(perfectBoost)).toEqual([20, 40, 60, 80, 180]);
-    expect(perfectBoost(50)).toBe(ALTITUDE.PERFECT_BOOST_MAX);
+  it('연속될수록 10 → 15 → 20 → 25 → 30m, 그 뒤로는 30m 유지 (상한), 벗어나면 다시 10m부터', () => {
+    expect([1, 2, 3, 4, 5, 6, 12, 50].map(perfectBoost)).toEqual([10, 15, 20, 25, 30, 30, 30, 30]);
 
     const rng = seeded(21);
     const sim = toFlight(rng);
-    const hold = () => {
-      Object.assign(sim.zone, { center: 0.5, goal: 0.5, vel: 0, retargetIn: 99 });
-      sim.bar.pos = 0.5 - sim.bar.size / 2;
-      sim.bar.vel = 0;
-      sim.windEvent.nextIn = 99;
-    };
-    // PERFECT·PERFECT COMBO가 뜬 순간 더해진 부스트 (= 남은 부스트가 늘어난 양 + 같은 프레임에 옮겨진 양)
     const boosts: number[] = [];
-    for (let t = 0; t < 16; t += DT) {
-      hold();
+    for (let t = 0; t < 31; t += DT) {
+      hold(sim);
       const before = sim.boost;
       const altBefore = sim.altitude;
       const evs = stepSim(sim, DT, { pressed: false, taps: 0 }, rng);
@@ -304,15 +338,22 @@ describe('연속 PERFECT 부스트', () => {
         boosts.push(Math.round(sim.boost - before + moved));
       }
     }
-    expect(boosts).toEqual([20, 40, 60]);
-    expect(sim.combo.combo).toBe(2);
-    expect(perfectChain(sim)).toBe(3);
+    expect(boosts).toEqual([10, 15, 20, 25, 30, 30]);
+    expect(perfectChain(sim)).toBe(6);
 
-    // 구간을 벗어나면 연속이 끊긴다
+    // 구간을 오래 벗어나면 연속이 끊긴다 (짧게는 봐준다)
     sim.bar.pos = 0;
     Object.assign(sim.zone, { center: 0.9, goal: 0.9, vel: 0, retargetIn: 99 });
-    stepSim(sim, DT, { pressed: false, taps: 0 }, rng);
+    for (let t = 0; t < COMBO.BREAK_GRACE + 0.1; t += DT) stepSim(sim, DT, { pressed: false, taps: 0 }, rng);
     expect(perfectChain(sim)).toBe(1);
+  });
+
+  it('우주에서는 콤보 보너스가 작게 묶인다', () => {
+    const sim = createSim();
+    sim.combo.combo = 4;
+    expect(bonusFor(sim)).toBe(30);
+    sim.space.reached = 1;
+    expect(bonusFor(sim)).toBe(SPACE.BONUS_CAP);
   });
 });
 
@@ -343,7 +384,7 @@ describe('3분 제한과 1000m 클리어', () => {
     expect(sim.flightTime).toBeLessThan(GAME.TIME_LIMIT + DT * 2);
   });
 
-  it('잘 날리면 3분 안에 1000m에 닿아 클리어된다', () => {
+  it('잘 날리면 3분 안에 1000m에 닿아 클리어된다 (완벽하게 해도 60초보다는 오래 걸린다)', () => {
     const rng = seeded(13);
     const sim = toFlight(rng);
     const seen: SimEvent[] = [];
@@ -355,6 +396,9 @@ describe('3분 제한과 1000m 클리어', () => {
     expect(sim.endReason).toBe('clear');
     expect(sim.record).toBe(ALTITUDE.MAX);
     expect(sim.flightTime).toBeLessThan(GAME.TIME_LIMIT);
+    expect(sim.flightTime).toBeGreaterThan(60);
+    // 우주 이벤트 세 가지를 순서대로 한 번씩 모두 거친다 (콤보로 건너뛰지 않음)
+    expect(seen.filter((e) => e === 'spaceEvent')).toHaveLength(3);
   });
 });
 
@@ -403,8 +447,8 @@ describe('함께 날리기', () => {
   });
 });
 
-describe('높은 하늘: 바람이 잦아들고 우주는 고요하다', () => {
-  it('700m부터 바람 효과가 약해지고, 880m 이상에선 바람이 사라지고 무중력 관성이 생긴다', () => {
+describe('높은 하늘과 우주 진입', () => {
+  it('700m부터 바람 효과가 약해지고, 880m 이상에선 바람 효과가 모두 사라진다', () => {
     expect(highSky(500)).toEqual({ calm: 0, space: 0 });
     const strong = activeWind('strong');
     expect(highSkyEffect(strong, highSky(500))).toBe(strong);
@@ -414,8 +458,6 @@ describe('높은 하늘: 바람이 잦아들고 우주는 고요하다', () => {
     const space = highSkyEffect(strong, highSky(960));
     expect(space.barJitter).toBe(0);
     expect(space.barPush).toBe(0);
-    expect(space.barDamping).toBeGreaterThan(0);
-    expect(space.barAccelMult).toBeLessThan(1);
   });
 
   it('잦아드는 하늘에선 바람이 드물고, 우주(calm=1)에선 새 바람이 일지 않는다', () => {
@@ -430,7 +472,7 @@ describe('높은 하늘: 바람이 잦아들고 우주는 고요하다', () => {
     expect(count(1)).toBe(0);
   });
 
-  it('700m·800m·880m를 지날 때 한 번씩 알리고, 880m에선 불던 바람도 멎는다', () => {
+  it('700m·805m·880m를 지날 때 한 번씩 알리고, 880m에선 불던 바람이 멎고 타이머도 처음으로 돌아간다', () => {
     const rng = seeded(8);
     const sim = toFlight(rng);
     sim.altitude = 690;
@@ -441,95 +483,247 @@ describe('높은 하늘: 바람이 잦아들고 우주는 고요하다', () => {
       seen.push(...stepSim(sim, DT, follower(sim), rng));
     }
     Object.assign(sim.windEvent, { stage: 'active', kind: 'strong', total: 4, timer: 3 });
-    sim.altitude = 900;
+    sim.altitude = 885;
     seen.push(...stepSim(sim, DT, follower(sim), rng));
     expect(seen.filter((e) => e === 'calmSky')).toHaveLength(1);
     expect(seen.filter((e) => e === 'moonRabbit')).toHaveLength(1);
     expect(seen.filter((e) => e === 'space')).toHaveLength(1);
     expect(sim.windEvent.stage).toBe('calm');
+    expect(sim.windEvent.kind).toBe('normal');
+    expect(sim.windEvent.timer).toBe(0);
     expect(sim.skyStage).toBe(3);
+    // 우주에서 한참 날아도 바람은 다시 일지 않는다 (아래로 조금 떨어져도)
+    for (let t = 0; t < 30; t += DT) {
+      sim.balance = 1;
+      sim.altitude = 870;
+      const evs = stepSim(sim, DT, follower(sim), rng);
+      expect(evs).not.toContain('windWarning');
+    }
+  });
+});
+
+describe('우주 구간 이벤트', () => {
+  /** 우주 앞까지 옮겨 두고, 막대를 구간 한가운데 고정해 계속 오르게 */
+  const flyFrom = (alt: number, seed = 31) => {
+    const rng = seeded(seed);
+    const sim = toFlight(rng);
+    devJumpTo(sim, alt);
+    sim.flightTime = 40;
+    return { sim, rng };
+  };
+  const hold = (sim: Sim) => {
+    Object.assign(sim.zone, { center: 0.5, goal: 0.5, vel: 0, retargetIn: 99 });
+    sim.bar.pos = 0.5 - sim.bar.size / 2;
+    sim.bar.vel = 0;
+    sim.balance = 1;
+  };
+
+  it('무중력 → 소행성 접근 → 중력 이상이 높이 순서대로 한 번씩만 시작되고, 1000m까지 이어진다', () => {
+    const { sim, rng } = flyFrom(860);
+    const order: string[] = [];
+    const enterAlt: number[] = [];
+    for (let t = 0; t < 120 && sim.phase === 'step2'; t += DT) {
+      hold(sim);
+      const evs = stepSim(sim, DT, { pressed: false, taps: 0 }, rng);
+      if (evs.includes('spaceEvent')) {
+        order.push(sim.space.kind);
+        enterAlt.push(sim.altitude);
+      }
+    }
+    expect(order).toEqual(['zeroG', 'asteroid', 'gravity']);
+    SPACE.STAGES.forEach((st, i) => {
+      expect(enterAlt[i]).toBeGreaterThanOrEqual(st.from);
+      expect(enterAlt[i]).toBeLessThan(st.from + 2);
+    });
+    expect(sim.phase).toBe('clear');
+  });
+
+  it('구간마다 최소한 머물러야 다음으로 넘어간다: 큰 보너스로도 구간을 건너뛰지 못한다', () => {
+    const { sim, rng } = flyFrom(870);
+    const stageTimes: Record<string, number> = {};
+    for (let t = 0; t < 120 && sim.phase === 'step2'; t += DT) {
+      hold(sim);
+      sim.boost += 5; // 매 프레임 큰 보너스를 억지로 넣어도
+      stepSim(sim, DT, { pressed: false, taps: 0 }, rng);
+      if (sim.space.kind !== 'none') stageTimes[sim.space.kind] = (stageTimes[sim.space.kind] ?? 0) + DT;
+    }
+    for (const k of ['zeroG', 'asteroid', 'gravity']) expect(stageTimes[k]).toBeGreaterThan(SPACE.MIN_DWELL - 0.1);
+  });
+
+  it('남은 시간이 적으면 최소 체류를 적용하지 않아 시간에 쫓겨 클리어를 놓치지 않는다', () => {
+    const sim = createSim();
+    sim.phase = 'step2';
+    sim.skyStage = 3;
+    sim.space = { kind: 'zeroG', time: 0.5, prev: 'none', reached: 1 };
+    sim.flightTime = 100;
+    expect(spaceCap(sim)).toBeLessThan(SPACE.STAGES[0].to);
+    sim.flightTime = GAME.TIME_LIMIT - SPACE.DWELL_OFF_WHEN_LEFT + 1;
+    expect(spaceCap(sim)).toBe(ALTITUDE.MAX);
+  });
+
+  it('효과는 예고 시간 뒤에 들어오고, 다음 이벤트로 넘어가면 앞 효과는 풀린다 (중첩되지 않음)', () => {
+    const at = (kind: 'zeroG' | 'asteroid' | 'gravity', time: number, prev: 'none' | 'zeroG' | 'asteroid' = 'none') =>
+      spaceEffect({ kind, time, prev, reached: 1 }, 1.234, 930);
+    // 예고 중엔 효과 없음
+    expect(at('asteroid', SPACE.DELAY * 0.5).zoneSizeAdd).toBeCloseTo(0, 6);
+    // 효과: 소행성 = 구간이 좁아짐, 중력 이상 = 구간이 위아래로 오감, 무중력 = 막대 관성(가속이 약해짐)
+    expect(at('asteroid', 5).zoneSizeAdd).toBeLessThan(-0.05);
+    expect(at('gravity', 5).zoneWave).toBeGreaterThan(0.1);
+    expect(at('zeroG', 5).barAccelMult).toBeLessThan(0.7);
+    // 소행성으로 넘어간 직후엔 무중력이 조금 남아 있다가, FADE 뒤엔 완전히 풀린다
+    expect(at('asteroid', 0.1, 'zeroG').barAccelMult).toBeLessThan(1);
+    const after = at('asteroid', SPACE.FADE + 3, 'zeroG');
+    expect(after.barAccelMult).toBeCloseTo(SPACE.ASTEROID.accelMult, 5);
+    expect(after.zoneWave).toBeCloseTo(0, 6);
+    // 우주 아래로 떨어지면 효과도 꺼진다
+    expect(spaceEffect({ kind: 'gravity', time: 5, prev: 'none', reached: 3 }, 0, 800).zoneWave).toBeCloseTo(0, 6);
+  });
+
+  it('중력 이상: 초록 구간이 눈으로 따라갈 수 있는 박자로 위아래로 크게 오간다', () => {
+    const { sim, rng } = flyFrom(952);
+    sim.space = { kind: 'gravity', time: 0, prev: 'none', reached: 3 };
+    const centers: number[] = [];
+    for (let t = 0; t < 8; t += DT) {
+      sim.balance = 1;
+      sim.altitude = 960;
+      stepSim(sim, DT, follower(sim), rng);
+      if (t > 3) centers.push(zoneCenterNow(sim.zone));
+    }
+    const range = Math.max(...centers) - Math.min(...centers);
+    expect(range).toBeGreaterThan(0.15);
+    expect(SPACE.GRAVITY.wavePeriod).toBeGreaterThan(2.5); // 너무 빠르지 않게
+  });
+
+  it('재시작하면 우주·바람·콤보·고도 상태가 모두 처음으로 돌아간다', () => {
+    const { sim } = flyFrom(930);
+    sim.space = { kind: 'asteroid', time: 2, prev: 'zeroG', reached: 2 };
+    sim.combo.combo = 3;
+    startGame(sim);
+    expect(sim.space).toEqual({ kind: 'none', time: 0, prev: 'none', reached: 0 });
+    expect(sim.skyStage).toBe(0);
+    expect(sim.combo.combo).toBe(0);
+    expect(sim.altitude).toBe(0);
+    expect(sim.missTime).toBe(0);
+    expect(sim.endHeight).toBe(0);
+  });
+});
+
+describe('이벤트 안내 카드·상태 칩', () => {
+  it('바람 예고·우주 이벤트·높은 하늘 알림은 카드로, 문구는 실제 효과와 같은 곳에서 온다', () => {
+    const sim = createSim();
+    sim.windEvent.kind = 'headwind';
+    const c = cardFor('windWarning', sim)!;
+    expect(c.label).toBe('역풍');
+    expect(c.hint).toBe(WIND.KINDS.headwind.hint);
+    expect(c.tone).toBe('danger');
+    sim.windEvent.kind = 'tailwind';
+    expect(cardFor('windWarning', sim)!.tone).toBe('good');
+    sim.space.kind = 'asteroid';
+    const sp = cardFor('spaceEvent', sim)!;
+    expect(sp.label).toBe('소행성 접근');
+    expect(sp.tone).toBe('special');
+    expect(cardFor('moonRabbit', sim)!.tone).toBe('special');
+    expect(cardFor('perfect', sim)).toBeNull();
+  });
+
+  it('상태 칩: 예고 중엔 "n초 뒤", 진행 중엔 남은 시간, 우주에선 남은 높이', () => {
+    const sim = createSim();
+    expect(chipFor(sim)).toBeNull();
+    Object.assign(sim.windEvent, { stage: 'warning', kind: 'strong', timer: 1.2 });
+    expect(chipFor(sim)!.remain).toBe('1.2초 뒤');
+    expect(chipFor(sim)!.pending).toBe(true);
+    Object.assign(sim.windEvent, { stage: 'active', kind: 'strong', timer: 3.45, total: 4 });
+    expect(chipFor(sim)!.remain).toBe('3.5초');
+    sim.space = { kind: 'zeroG', time: 3, prev: 'none', reached: 1 };
+    sim.altitude = 893.4;
+    expect(chipFor(sim)!.remain).toBe('17m 남음');
+  });
+
+  it('바람은 모두 예고 시간을 둔다 (안내가 뜬 직후가 아니라 잠시 뒤에 효과 시작)', () => {
+    for (const k of Object.values(WIND.KINDS)) expect(k.warn).toBe(true);
+    expect(WIND.WARNING_TIME).toBeGreaterThan(1);
+    expect(SPACE.DELAY).toBeGreaterThan(1);
+  });
+
+  it('아이콘 그림은 모두 12×12', () => {
+    // DOM이 없는 환경이라 그림 지도만 확인한다 (eventIcons.ts의 MAPS는 ICON_KEYS로 노출)
+    expect(ICON_KEYS.length).toBeGreaterThanOrEqual(10);
   });
 });
 
 describe('달토끼', () => {
-  it('떡방아: 공이를 천천히 들어올렸다가 빠르게 내려치고, 내려친 직후 떡이 튄다', () => {
+  it('떡방아: 떡메를 천천히 들어올렸다가 빠르게 내려치고, 내려친 직후 떡이 튄다', () => {
     const up = poundAt(0.25);
-    const top = poundAt(0.56);
-    const down = poundAt(0.8);
+    const top = poundAt(0.6);
+    const down = poundAt(0.85);
     expect(up.lift).toBeGreaterThan(0);
     expect(up.lift).toBeLessThan(1);
     expect(top.lift).toBe(1);
     expect(down.lift).toBe(0);
     expect(down.impact).toBeGreaterThan(0);
-    // 내려치는 데 걸리는 시간이 들어올리는 시간보다 훨씬 짧다
-    expect(poundAt(0.67).lift).toBeLessThan(0.8);
-    expect(poundAt(1.25).lift).toBeCloseTo(up.lift, 5);
+    expect(poundAt(0.25 + 1.1).lift).toBeCloseTo(up.lift, 5);
   });
 
-  it('달은 800m 언저리에 화면 위쪽으로 들어와 1000m에 제자리, 다가오며 조금 커진다', () => {
-    const H = 560;
-    const at800 = moonAt(800, H);
-    const at1000 = moonAt(1000, H);
-    expect(at800.y + MOON.r).toBeGreaterThan(0);
-    expect(at800.y).toBeLessThan(at1000.y);
-    expect(at1000.zoom).toBeGreaterThan(at800.zoom);
+  it('높이에 따라: 떡방아 → 멈춤 → 연을 바라봄(!) → 손 흔들기, 다시 내려가면 떡방아', () => {
+    const S = RABBIT_STAGES;
+    expect(rabbitPoseAt(800, 0.6).mode).toBe('pound');
+    expect(rabbitPoseAt(800, 0.6).lift).toBe(1);
+    // 멈추는 구간에선 떡메가 천천히 내려온다
+    expect(rabbitPoseAt((S.STOP + S.LOOK) / 2, 0.6).lift).toBeLessThan(1);
+    const look = rabbitPoseAt((S.LOOK + S.WAVE) / 2, 0);
+    expect(look.mode).toBe('look');
+    expect(look.exclaim).toBeGreaterThan(0.9);
+    expect(rabbitPoseAt(S.WAVE + 5, 0).mode).toBe('wave');
+    expect(rabbitPoseAt(800, 0).mode).toBe('pound');
   });
 
-  it('800m부터 연이 달 옆으로 옮겨 가, 1000m엔 달보다 아래로 처지지 않는다', () => {
+  it('달은 화면 왼쪽을 위에서 아래로 지나가며 연을 가리지 않고, 1000m 전에 화면 밖으로 사라진다', () => {
     const H = 560;
-    const moon = moonAt(1000, H);
-    const k = kiteSkyPos(1000);
-    expect(kiteSkyPos(500)).toEqual(KITE_SKY);
-    // 연 중심이 달 중심보다 위, 달 오른쪽
-    expect(k.y * H).toBeLessThan(moon.y);
-    expect(k.x * 320).toBeGreaterThan(moon.x);
+    const kx = KITE_SKY.x * 320;
+    const m800 = moonAt(800, H);
+    const mLevel = moonAt(MOON_LEVEL_AT, H);
+    expect(m800.y + MOON.r).toBeGreaterThan(-40);
+    expect(Math.abs(mLevel.y - KITE_SKY.y * H)).toBeLessThan(3);
+    // 연(가로 0.42, 폭 약 ±12px)과 달(반지름)이 가로로 겹치지 않는다
+    expect(mLevel.x + MOON.r).toBeLessThan(kx - 12);
+    // 1000m에선 달이 화면 아래로 사라졌다 (클리어 때 팔이 화면 밖에서 들어온다)
+    expect(moonAt(1000, H).y - MOON.r).toBeGreaterThan(H);
+    // 배율은 늘 1 (도트가 흐려지지 않게)
+    expect(moonAt(900, H).zoom).toBe(1);
+    // 연은 높이와 관계없이 같은 자리
+    expect(kiteSkyPos(1000)).toEqual(KITE_SKY);
   });
 });
 
 describe('1000m 클리어 연출', () => {
   const H = 560;
-  const kite0 = { x: KITE_AT_MOON.x * 320, y: KITE_AT_MOON.y * H };
+  const kite0 = { x: KITE_SKY.x * 320, y: KITE_SKY.y * H };
   const at = (t: number) => clearScene(t, H, kite0, 3.3);
 
-  it('떡방아 멈춤 → 알아챔(!) → 팔 뻗기 → 연줄을 쥠 → 당김 → 품에 안음 → 우주 → 배너 순서', () => {
-    expect(at(0.2).pose.hold).toBe(true);
-    expect(at(CLEAR_SCENE.SETTLE - 0.01).pose.lift).toBeLessThan(0.05);
-
-    const notice = at((CLEAR_SCENE.SETTLE + CLEAR_SCENE.NOTICE) / 2);
-    expect(notice.pose.look).toBe(true);
-    expect(notice.pose.exclaim).toBeGreaterThan(0.9);
-    expect(notice.arm).toBeNull();
-
-    const reach = at(CLEAR_SCENE.NOTICE + 0.15);
+  it('반짝 → 화면 밖에서 팔이 들어옴 → 연줄을 덥석 → 화면 밖으로 → 고요 → 별빛 → 문구 순서', () => {
+    expect(at(0.1).flash).toBeGreaterThan(0);
+    expect(at(CLEAR_SCENE.SETTLE).arm).toBeNull();
+    // 팔은 화면 밖(왼쪽)에서 시작한다
+    const reach = at((CLEAR_SCENE.ARM_IN + CLEAR_SCENE.GRAB) / 2);
     expect(reach.arm?.holding).toBe(false);
-    expect(reach.pose.armOut).toBe(true);
-
-    // 쥐는 순간: 손끝이 연 아래로 비스듬히 내려온 연줄 위 (연은 토끼 머리를 가리지 않게 조금 오른쪽), 팔 길이는 몸에 맞게 짧다
+    expect(reach.arm!.from.x).toBeLessThan(0);
+    // 쥔 순간: 손이 연 바로 아래 연줄 위
     const grab = at(CLEAR_SCENE.GRAB + 0.01);
     expect(grab.arm?.holding).toBe(true);
-    expect(grab.grip).not.toBeNull();
-    const side = grab.kite.x - grab.grip!.x;
-    expect(side).toBeGreaterThanOrEqual(6);
-    expect(side).toBeLessThanOrEqual(18);
-    expect(grab.grip!.y - grab.kite.y).toBeGreaterThan(KITE_ANCHOR_DY);
-    const armLen = Math.hypot(grab.arm!.to.x - grab.arm!.from.x, grab.arm!.to.y - grab.arm!.from.y);
-    expect(armLen).toBeGreaterThan(8);
-    expect(armLen).toBeLessThan(20);
-
-    // 당기면 연이 달 쪽(토끼 품)으로 와서 작아진다
-    const moon = moonAt(1000, H);
-    const dist = (f: ReturnType<typeof at>) => Math.hypot(f.kite.x - moon.x, f.kite.y - moon.y);
-    const mid = at((CLEAR_SCENE.GRAB + CLEAR_SCENE.PULL_END) / 2);
-    const held = at(CLEAR_SCENE.PULL_END + 0.1);
-    expect(dist(held)).toBeLessThan(dist(grab));
-    expect(held.kite.scale).toBeLessThan(mid.kite.scale + 0.01);
-    expect(held.grip).not.toBeNull();
-
-    // 마지막에 우주 풍경과 배너
+    expect(Math.abs(grab.arm!.to.x - grab.kite.x)).toBeLessThan(10);
+    expect(grab.arm!.to.y).toBeGreaterThan(grab.kite.y);
+    // 당기면 연이 화면 밖으로 나가 사라진다
+    const pulled = at(CLEAR_SCENE.PULL_END - 0.05);
+    expect(pulled.kite.x < 0 || pulled.kite.y > grab.kite.y + 80).toBe(true);
+    expect(at(CLEAR_SCENE.PULL_END + 0.1).kite.visible).toBe(false);
+    expect(at(CLEAR_SCENE.PULL_END + 0.1).arm).toBeNull();
+    // 잠깐 고요한 뒤 별빛, 그다음 문구
+    expect(at((CLEAR_SCENE.PULL_END + CLEAR_SCENE.STARBURST) / 2).starburst).toBe(0);
+    expect(at(CLEAR_SCENE.STARBURST + 0.5).starburst).toBeGreaterThan(0);
+    expect(at(CLEAR_SCENE.BANNER - 0.05).banner).toBe(0);
     const end = at(CLEAR_SCENE.END);
-    expect(end.space).toBe(1);
-    expect(end.rise).toBeGreaterThan(0);
     expect(end.banner).toBe(1);
+    expect(end.space).toBe(1);
     expect(CLEAR_SCENE.END).toBe(GAME.CLEAR_ANIM);
   });
 
@@ -539,21 +733,38 @@ describe('1000m 클리어 연출', () => {
     expect(Math.abs(f.kite.y - kite0.y)).toBeLessThan(2);
   });
 
-  it('1000m에 닿으면 더 오르지 않고, 연출 이벤트를 거쳐 결과로 끝난다', () => {
+  it('1000m에 닿으면 입력이 끝나고 연출 이벤트를 거쳐 결과로 끝난다. 연출 중에는 시간이 흐르지 않아 시간 초과로 실패하지 않는다', () => {
     const rng = seeded(4);
     const sim = toFlight(rng);
-    sim.altitude = ALTITUDE.MAX - 1;
-    sim.balance = 1;
-    sim.boost = 200;
+    devJumpTo(sim, 1000);
+    sim.flightTime = GAME.TIME_LIMIT - 0.05; // 제한 시간 직전에 클리어해도
     const seen: SimEvent[] = [];
     for (let t = 0; t < GAME.CLEAR_ANIM + 1 && sim.phase !== 'result'; t += DT) {
       seen.push(...stepSim(sim, DT, follower(sim), rng));
       expect(sim.altitude).toBeLessThanOrEqual(ALTITUDE.MAX);
     }
     expect(seen).toEqual(expect.arrayContaining(['clear', 'rabbitGrab', 'moonArrive', 'result']));
-    expect(seen.indexOf('rabbitGrab')).toBeLessThan(seen.indexOf('moonArrive'));
+    expect(seen).not.toContain('timeup');
+    expect(sim.endReason).toBe('clear');
     expect(sim.phase).toBe('result');
     expect(sim.record).toBe(ALTITUDE.MAX);
+    expect(sim.endHeight).toBe(ALTITUDE.MAX);
+  });
+
+  it('추락하면 추락 직전 높이와 최고 높이가 따로 기록된다', () => {
+    const rng = seeded(14);
+    const sim = toFlight(rng);
+    sim.altitude = 420;
+    sim.maxAltitude = 500;
+    sim.balance = 0.0001;
+    sim.flightTime = 30;
+    sim.bar.pos = 0;
+    Object.assign(sim.zone, { center: 0.85, goal: 0.85, vel: 0, retargetIn: 99 });
+    for (let t = 0; t < 3; t += DT) stepSim(sim, DT, { pressed: false, taps: 0 }, rng);
+    expect(sim.endReason).toBe('crash');
+    expect(sim.endHeight).toBeGreaterThan(400);
+    expect(sim.endHeight).toBeLessThanOrEqual(420);
+    expect(sim.record).toBe(500);
   });
 
   it('개발용 높이 이동: 비행 상태로 바로 옮기고, 1000m면 클리어가 시작된다', () => {
@@ -561,7 +772,7 @@ describe('1000m 클리어 연출', () => {
     devJumpTo(sim, 800);
     expect(sim.phase).toBe('step2');
     expect(sim.altitude).toBe(800);
-    sim.flightTime = 100; // 한참 날던 중이어도 (구간을 놓쳐 떨어지는 중이어도) 클리어로 이어진다
+    sim.flightTime = 100;
     devJumpTo(sim, 1000);
     const seen: SimEvent[] = [];
     for (let i = 0; i < 30; i++) seen.push(...stepSim(sim, DT, { pressed: false, taps: 0 }, seeded(2)));

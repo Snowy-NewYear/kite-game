@@ -38,7 +38,7 @@ function Confetti() {
 }
 
 const HEADINGS = {
-  clear: '1000m 클리어! 달토끼를 만났어요',
+  clear: '1000m 클리어! 달토끼에게 연을 선물했어요',
   timeup: '시간 종료!',
   crash: '연이 떨어졌어요',
 } as const;

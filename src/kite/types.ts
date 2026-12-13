@@ -1,4 +1,4 @@
-import type { WindKind } from './constants';
+import type { SpaceKind, WindKind } from './constants';
 
 /**
  * 게임 단계.
@@ -92,6 +92,20 @@ export interface ComboState {
   tier: ComboTier;
   maxCombo: number;
   bestStreak: number;
+  /** 구간 밖에 나가 있는 시간 (BREAK_GRACE 안이면 연속 기록이 이어진다) */
+  outTime: number;
+}
+
+/** 우주 구간 이벤트 상태 (880m~). 고도에 따라 순서대로 한 번씩만 시작된다. */
+export interface SpaceState {
+  /** 지금 이벤트 (가장 높이 들어선 구간) */
+  kind: SpaceKind;
+  /** 지금 이벤트가 시작된 뒤 지난 시간 */
+  time: number;
+  /** 바로 앞 이벤트 (효과가 풀리는 중) */
+  prev: SpaceKind;
+  /** 지금까지 들어선 구간 수 (0~3, 다시 내려가도 줄지 않는다) */
+  reached: number;
 }
 
 export interface Sim {
@@ -135,8 +149,14 @@ export interface Sim {
   record: number;
   /** 판이 끝난 이유: 추락 / 3분 시간 종료 / 1000m 클리어 */
   endReason: 'crash' | 'timeup' | 'clear' | null;
-  /** 높은 하늘 단계: 0 바람 / 1 잦아드는 하늘(700m~) / 2 달토끼가 보임(800m~) / 3 바람이 멎은 밤하늘(880m~). 한 번 들어서면 알림은 다시 안 뜬다 */
+  /** 높은 하늘 단계: 0 바람 / 1 잦아드는 하늘(700m~) / 2 달토끼가 보임(780m~) / 3 우주(880m~). 한 번 들어서면 알림은 다시 안 뜬다 */
   skyStage: 0 | 1 | 2 | 3;
+  /** 우주 구간 이벤트 */
+  space: SpaceState;
+  /** 구간을 연속으로 벗어나 있는 시간 (고도 하강 유예용) */
+  missTime: number;
+  /** 판이 끝난 순간의 높이 (m, 추락 직전 높이) */
+  endHeight: number;
 }
 
 export interface FrameInput {
@@ -168,8 +188,10 @@ export type SimEvent =
   | 'calmSky'
   /** 800m: 달과 떡방아 찧는 달토끼가 보이기 시작 */
   | 'moonRabbit'
-  /** 880m: 바람이 멎은 고요한 밤하늘 (무중력) */
+  /** 880m: 우주에 들어섬 (바람이 모두 멎음) */
   | 'space'
+  /** 우주 구간 이벤트 시작 (무중력·소행성 접근·중력 이상) */
+  | 'spaceEvent'
   /** 클리어 연출: 달토끼가 연줄을 잡은 순간 */
   | 'rabbitGrab'
   /** 클리어 연출: 연이 달에 닿음 */

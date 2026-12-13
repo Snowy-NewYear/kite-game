@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { kiteAudio } from './audio';
-import { ALTITUDE, COUNTDOWN_DURATION, MULTI, STEP1, VIBRATION, type WindKind } from './constants';
+import { ALTITUDE, CLEAR_SCENE, COUNTDOWN_DURATION, MULTI, STEP1, VIBRATION } from './constants';
 import { kiteBgm } from './bgm';
 import { GlobalRanking } from './ranking';
 import { readPlayerAnimal } from './village';
@@ -9,7 +9,8 @@ import { availableKites, readKiteChoice, saveKiteChoice, type KiteLook } from '.
 import KitePicker from './ui/KitePicker';
 import RankingPanel from './ui/RankingPanel';
 import { setVibrationEnabled, vibrate } from './haptics';
-import { createSim, devJumpTo, heightMeters, isActivePhase, perfectBoost, perfectChain, resetToIdle, startGame, stepSim, timeLeft } from './logic';
+import { bonusFor, createSim, devJumpTo, heightMeters, isActivePhase, perfectChain, resetToIdle, startGame, stepSim, timeLeft } from './logic';
+import { cardFor, chipFor, type ChipInfo, type EventInfo } from './gameEvents';
 import { ghostScreenPos, presenceFor, SkyRoom, type Ghost } from './multiplayer';
 import { Renderer } from './render';
 import { applyGame, type GameOutcome, type KiteStats } from './stats';
@@ -23,7 +24,7 @@ import {
 } from './storage';
 import { titleFor } from './titles';
 import type { Phase, Sim, SimEvent } from './types';
-import FlightHud, { type GhostTag, type Popup } from './ui/FlightHud';
+import FlightHud, { type EventCardState, type GhostTag, type Popup } from './ui/FlightHud';
 import ResultCard from './ui/ResultCard';
 import SettingsToggles from './ui/SettingsToggles';
 import DevAltitude from './ui/DevAltitude';
@@ -59,9 +60,10 @@ interface Hud {
   flightLeft: number;
   countdown: number;
   phaseTime: number;
-  windStage: 'calm' | 'warning' | 'active';
-  windKind: WindKind;
-  windTimer: number;
+  /** 지금 이벤트 상태 칩 */
+  chip: ChipInfo | null;
+  /** 판이 끝난 순간 높이 (m) */
+  endHeight: number;
   streak: number;
   combo: number;
   ghosts: GhostTag[];
@@ -82,18 +84,43 @@ const EMPTY_HUD: Hud = {
   flightLeft: 0,
   countdown: 3,
   phaseTime: 0,
-  windStage: 'calm',
-  windKind: 'normal',
-  windTimer: 0,
+  chip: null,
+  endHeight: 0,
   streak: 0,
   combo: 0,
   ghosts: [],
   othersFlying: 0,
 };
 const HUD_INTERVAL_MS = 50;
-/** PERFECT 때 올라가는 높이 (m, 문구용) */
-const boostMeters = Math.round(ALTITUDE.PERFECT_BOOST_STEP);
+/** 콤보 보너스 (m, 설명 문구용) */
+const BONUS = ALTITUDE.PERFECT_BONUS;
 const POPUP_MS = 1100;
+/** 이벤트 안내 카드가 떠 있는 시간 (뒤에 기다리는 카드가 있으면 조금 짧게) */
+const CARD_MS = 1800;
+const CARD_MS_QUEUED = 1300;
+/** 카드 높이 (무대 높이 비율 대략) — 연·달과 겹치는지 따질 때 */
+const CARD_H = 0.13;
+
+type Rect = { x0: number; y0: number; x1: number; y1: number };
+const overlapArea = (a: Rect, b: Rect) => Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
+
+/**
+ * 이벤트 안내 카드 자리: 게이지를 뺀 영역의 가로 가운데, 세로는 연(흔들리는 범위 포함)·달·달토끼와 겹치지 않는 높이.
+ * 후보 높이 중 겹침이 없는 첫 자리, 모두 겹치면 겹침이 가장 적은 자리.
+ */
+function pickCardSlot(layout: { kite: Rect; moon: Rect | null; gauge: Rect } | null): { top: number; left: number } {
+  if (!layout) return { top: 0.5, left: 0.42 };
+  const left = layout.gauge.x0 / 2;
+  const half = Math.min(0.42, layout.gauge.x0 / 2 - 0.02);
+  let best = { top: 0.52, cost: Infinity };
+  for (const top of [0.52, 0.62, 0.42, 0.72, 0.33]) {
+    const r = { x0: left - half, x1: left + half, y0: top - CARD_H / 2, y1: top + CARD_H / 2 };
+    const cost = overlapArea(r, layout.kite) * 3 + (layout.moon ? overlapArea(r, layout.moon) : 0);
+    if (cost <= 0) return { top, left };
+    if (cost < best.cost) best = { top, cost };
+  }
+  return { top: best.top, left };
+}
 
 function toTags(ghosts: readonly Ghost[], myAlt: number): GhostTag[] {
   return ghosts.map((g) => {
@@ -141,6 +168,11 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
     rendererRef.current?.setKite(k);
   }, []);
   const [popup, setPopup] = useState<Popup | null>(null);
+  // 이벤트 안내 카드: 한 번에 하나, 나머지는 줄을 서서 차례로 (서로 겹치지 않게)
+  const [card, setCard] = useState<EventCardState | null>(null);
+  const cardQueueRef = useRef<EventInfo[]>([]);
+  const cardBusyRef = useRef(false);
+  const cardIdRef = useRef(0);
   const roomRef = useRef<SkyRoom | null>(null);
 
   // 랭킹: 전체 기록(공유 저장소) + 지금 마을(접속 중인 사람)
@@ -192,6 +224,31 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
   }, []);
   useEffect(() => clearTimers, [clearTimers]);
 
+  /** 줄 선 안내 카드를 차례로 띄운다 */
+  const showNextCard = useCallback(() => {
+    const info = cardQueueRef.current.shift();
+    if (!info) {
+      cardBusyRef.current = false;
+      setCard(null);
+      return;
+    }
+    cardBusyRef.current = true;
+    const id = ++cardIdRef.current;
+    setCard({ id, info, ...pickCardSlot(rendererRef.current?.uiLayout() ?? null) });
+    later(() => {
+      if (cardIdRef.current === id) showNextCard();
+    }, cardQueueRef.current.length ? CARD_MS_QUEUED : CARD_MS);
+  }, [later]);
+  const queueCard = useCallback(
+    (info: EventInfo) => {
+      // 같은 카드가 이미 줄에 있으면 또 넣지 않는다
+      if (cardQueueRef.current.some((c) => c.key === info.key)) return;
+      cardQueueRef.current.push(info);
+      if (!cardBusyRef.current) showNextCard();
+    },
+    [showNextCard],
+  );
+
   const releaseAllInput = useCallback(() => {
     pointersRef.current.clear();
     keyHeldRef.current = false;
@@ -219,6 +276,10 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
     setPaused(false);
     setOutcome(null);
     setPopup(null);
+    setCard(null);
+    cardQueueRef.current = [];
+    cardBusyRef.current = false;
+    rendererRef.current?.reset();
     setHud((h) => ({ ...EMPTY_HUD, othersFlying: h.othersFlying }));
   }, [clearTimers, releaseAllInput]);
 
@@ -269,7 +330,19 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
     const renderer = new Renderer(canvas, readPlayerAnimal(), kiteRef.current);
     rendererRef.current = renderer;
     // 개발 서버에서만: 브라우저 콘솔로 상태를 살펴보는 디버그 핸들 (배포 빌드에서는 제거됨)
-    if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__kite = { sim: simRef.current, renderer, room: () => roomRef.current };
+    if (import.meta.env.DEV) {
+      (window as unknown as Record<string, unknown>).__kite = {
+        sim: simRef.current,
+        renderer,
+        room: () => roomRef.current,
+        // 콘솔에서 높이 이동: __kite.jump(880)
+        jump: (m: number) => {
+          devJumpTo(simRef.current, m);
+          renderer.camera.alt = Math.min(m, 1000);
+          setPhase('step2');
+        },
+      };
+    }
     const fit = () => renderer.resize(stage.clientWidth, stage.clientHeight);
     fit();
     const ro = new ResizeObserver(fit);
@@ -288,6 +361,9 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
         setPopup({ id, text, tone });
         later(() => setPopup((p) => (p?.id === id ? null : p)), POPUP_MS);
       };
+      const info = cardFor(ev, sim);
+      if (info) queueCard(info);
+      const inSpace = sim.space.reached > 0;
       switch (ev) {
         case 'step1Hit':
           judgeIdRef.current += 1;
@@ -307,6 +383,7 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
           commitGame(sim, false);
           break;
         case 'windWarning':
+        case 'spaceEvent':
           kiteAudio.play('warning');
           break;
         case 'windStart':
@@ -319,26 +396,21 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
           kiteAudio.play('good');
           break;
         case 'perfect':
-          showPopup(`PERFECT! ↑${perfectBoost(perfectChain(sim))}m`, 'perfect');
-          renderer?.burstAtKite(sim, 'perfect');
+          // 우주에서는 PERFECT 때 연 둘레에 별빛이 퍼진다
+          showPopup(`PERFECT! +${bonusFor(sim)}m`, inSpace ? 'star' : 'perfect');
+          renderer?.burstAtKite(sim, inSpace ? 'star' : 'perfect');
           kiteAudio.play('perfect');
           vibrate(VIBRATION.PERFECT);
           break;
         case 'combo': {
-          showPopup(`PERFECT ×${perfectChain(sim)} ↑${perfectBoost(perfectChain(sim))}m`, 'combo');
-          renderer?.burstAtKite(sim, 'combo');
+          showPopup(`PERFECT ×${perfectChain(sim)} +${bonusFor(sim)}m`, inSpace ? 'star' : 'combo');
+          renderer?.burstAtKite(sim, inSpace ? 'star' : 'combo');
           kiteAudio.play('combo');
           vibrate(VIBRATION.PERFECT);
           break;
         }
-        case 'calmSky':
-          showPopup('바람이 잦아들어요 · 고요한 하늘', 'good');
-          break;
-        case 'moonRabbit':
-          showPopup('달에서 달토끼가 떡방아를 찧어요', 'perfect');
-          break;
-        case 'space':
-          showPopup('바람이 멎었어요 · 막대가 둥실둥실', 'good');
+        case 'comboBreak':
+          showPopup('MISS', 'miss');
           break;
         case 'rabbitGrab':
           renderer?.burstAtKite(sim, 'good');
@@ -357,7 +429,7 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
             kiteAudio.play('crash');
             vibrate(VIBRATION.CRASH);
           } else if (ev === 'clear') {
-            showPopup('1000m 달성!', 'combo');
+            setPopup(null);
             renderer?.burstAtKite(sim, 'combo');
             kiteAudio.play('newBest');
             vibrate(VIBRATION.NEW_BEST);
@@ -378,7 +450,7 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
           break;
       }
     },
-    [commitGame, later],
+    [commitGame, later, queueCard],
   );
   const handleEventRef = useRef(handleEvent);
   handleEventRef.current = handleEvent;
@@ -435,9 +507,8 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
           flightLeft: sim.phase === 'step2' ? timeLeft(sim) : 0,
           countdown: Math.max(1, Math.ceil((COUNTDOWN_DURATION - sim.phaseTime) / (COUNTDOWN_DURATION / 3))),
           phaseTime: sim.phaseTime,
-          windStage: sim.windEvent.stage,
-          windKind: sim.windEvent.kind,
-          windTimer: sim.windEvent.timer,
+          chip: sim.phase === 'step2' ? chipFor(sim) : null,
+          endHeight: sim.endHeight,
           streak: sim.combo.streak,
           combo: sim.combo.combo,
           ghosts: sim.phase === 'step2' || sim.phase === 'crash' || sim.phase === 'timeup' ? toTags(ghosts, myAlt) : [],
@@ -535,7 +606,8 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
   const best = stats.bestHeight;
   // 오른쪽 위: 이번 판의 지금 높이와 이번 판 최고 높이 (판이 끝나면 확정된 기록)
   const ended = phase === 'crash' || phase === 'result' || phase === 'timeup' || phase === 'clear';
-  const nowHeight = phase === 'step2' || (ended && phase !== 'result') ? hud.height : 0;
+  // 판이 끝나면(결과 화면 포함) 끝난 순간의 높이를 그대로 보여 준다 (추락 연출로 0m가 되지 않게)
+  const nowHeight = phase === 'step2' ? hud.height : ended ? hud.endHeight : 0;
   const runBest = phase === 'step2' ? hud.maxHeight : ended ? outcome?.height ?? 0 : 0;
   const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
   const room = roomRef.current;
@@ -544,6 +616,12 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
     phase === 'step1' ? '지금!' : phase === 'step2' ? '꾹 누르기' : phase === 'countdown' ? '준비' : phase === 'launch' ? '슝!' : '·';
   const buttonSub = phase === 'step1' ? '칸에 들어올 때' : phase === 'step2' ? '떼면 내려가요' : '';
   const showHint = phase === 'step2' && hud.phaseTime < 3.2;
+  // 화면 위 글자 자리: 게이지 왼쪽 위(연속 시간)·화면 아래쪽(판정). 렌더러가 아는 게이지 위치에서 정한다.
+  const layout = rendererRef.current?.uiLayout() ?? null;
+  const gaugeLeft = layout ? layout.gauge.x0 : 0.82;
+  const streakAt = { right: 1 - gaugeLeft + 0.01, top: layout ? layout.gauge.y0 + 0.012 : 0.1 };
+  const judgeAt = { left: 0.5, top: 0.86 };
+  const clearMessage = phase === 'clear' && hud.phaseTime >= CLEAR_SCENE.BANNER;
 
   return (
     <div className="kite-root" onContextMenu={(e) => e.preventDefault()}>
@@ -583,27 +661,29 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
           <div className="v-panel step1-panel">
             <div className="step1-row">
               <span className="tag">STEP 1 · 연 띄우기</span>
-              <span className="step1-time">{hud.timeLeft.toFixed(1)}초</span>
-            </div>
-            {/* 타이밍 막대: 표시가 빨간 칸에 들어올 때 누르기 */}
-            <div
-              key={hud.judgeId}
-              className={`timing-bar${hud.judge === 'hit' ? ' is-hit' : hud.judge === 'miss' ? ' is-miss' : ''}`}
-              aria-hidden
-            >
-              <div
-                className="timing-bar__zone"
-                style={{ left: `${(hud.zoneCenter - hud.zoneWidth / 2) * 100}%`, width: `${hud.zoneWidth * 100}%` }}
-              />
-              <div className="timing-bar__cursor" ref={cursorRef} />
-            </div>
-            <div className="step1-row step1-row--small">
               <span className="timing-pips" role="img" aria-label={`${STEP1.TARGET_HITS}번 중 ${hud.hits}번 성공`}>
                 {Array.from({ length: STEP1.TARGET_HITS }, (_, i) => (
                   <i key={i} className={i < hud.hits ? 'is-on' : ''} />
                 ))}
               </span>
-              <span>{hud.judge === 'miss' ? '아깝다! 한 칸 내려가요' : '칸에 들어올 때 누르기'}</span>
+              <span className="step1-time">{hud.timeLeft.toFixed(1)}초</span>
+            </div>
+            {/* 타이밍 게이지 (STEP 2 게이지와 같은 디자인): 금색 막대가 초록 칸에 들어올 때 누르기 */}
+            <div
+              key={hud.judgeId}
+              className={`pixel-gauge pixel-gauge--h timing-bar${hud.judge === 'hit' ? ' is-hit' : hud.judge === 'miss' ? ' is-miss' : ''}`}
+              aria-hidden
+            >
+              <div className="pixel-gauge__track">
+                <div
+                  className="pixel-gauge__zone"
+                  style={{ left: `${(hud.zoneCenter - hud.zoneWidth / 2) * 100}%`, width: `${hud.zoneWidth * 100}%` }}
+                />
+                <div className="pixel-gauge__bar timing-bar__cursor" ref={cursorRef} />
+              </div>
+            </div>
+            <div className="step1-row step1-row--small">
+              <span>{hud.judge === 'miss' ? '아깝다! 한 칸 내려가요' : '금색 막대가 초록 칸에 들어올 때 누르기'}</span>
             </div>
           </div>
         )}
@@ -611,28 +691,40 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
         {showHint && (
           <div className="v-panel hint-panel">
             <b>STEP 2 · 높이 날리기</b>
-            <span>노란 막대를 초록 구간에 맞춰요</span>
+            <span>금색 막대를 초록 구간에 맞춰요 · 왼쪽 막대(연 그림)는 균형, 다 닳으면 떨어져요</span>
           </div>
         )}
 
         {phase === 'step2' && (
-          <>
-            <FlightHud
-              windStage={hud.windStage}
-              windKind={hud.windKind}
-              windTimer={hud.windTimer}
-              streak={hud.streak}
-              combo={hud.combo}
-              showStreak={!showHint}
-              popup={popup}
-              ghosts={hud.ghosts}
-            />
-          </>
+          <FlightHud
+            card={card}
+            chip={hud.chip}
+            popup={popup}
+            ghosts={hud.ghosts}
+            streak={hud.streak}
+            combo={hud.combo}
+            showStreak={!showHint}
+            streakAt={streakAt}
+            judgeAt={judgeAt}
+          />
+        )}
+
+        {phase === 'step2' && !showHint && (
+          <div className="balance-label" style={{ right: `${(1 - gaugeLeft) * 100 - 1}%`, top: `${(layout ? layout.gauge.y1 : 0.76) * 100}%` }} aria-hidden>
+            균형
+          </div>
         )}
 
         {phase === 'countdown' && (
           <div className="center-pop" key={hud.countdown}>
-            {hud.countdown}
+            <span className="center-pop__num">{hud.countdown}</span>
+          </div>
+        )}
+
+        {clearMessage && (
+          <div className="clear-message" role="status">
+            <span className="clear-message__sub">1000m 달성</span>
+            <b>달토끼에게 연을 선물했어요!</b>
           </div>
         )}
 
@@ -646,12 +738,12 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
               <h2 className="card-title">연날리기</h2>
               <ol className="howto">
                 <li>
-                  <b>STEP 1</b> 좌우로 오가는 표시가 빨간 칸에 들어올 때 버튼을 눌러요. {STEP1.TARGET_HITS}번 맞히면 연이 떠요. 빗나가면 한 칸 내려가요.
+                  <b>STEP 1</b> 좌우로 오가는 금색 막대가 초록 칸에 들어올 때 버튼을 눌러요. {STEP1.TARGET_HITS}번 맞히면 연이 떠요. 빗나가면 한 칸 내려가요.
                 </li>
                 <li>
-                  <b>STEP 2</b> 버튼을 누르면 노란 막대가 오르고, 떼면 내려가요. 움직이는 초록 구간에 막대를 맞추면 연이 높이 오르고, 놓치면 떨어져요.
+                  <b>STEP 2</b> 버튼을 누르면 금색 막대가 오르고, 떼면 내려가요. 움직이는 초록 구간에 막대를 맞추면 연이 높이 오르고, 오래 놓치면 균형이 닳아 떨어져요.
                 </li>
-                <li>3분 동안 가장 높이 올라간 높이가 기록! 1000m에 닿으면 달토끼를 만나요. PERFECT가 이어질수록 {boostMeters}m → {boostMeters * 2}m → {boostMeters * 3}m 쑥!</li>
+                <li>3분 동안 가장 높이 올라간 높이가 기록! 880m부터는 우주, 1000m에 닿으면 달토끼를 만나요. PERFECT가 이어질수록 보너스 {BONUS[0]}m → {BONUS[1]}m → … 최대 {BONUS[BONUS.length - 1]}m!</li>
               </ol>
               <KitePicker kites={kites} selected={kite.id} onPick={pickKite} />
               {hud.othersFlying > 0 && <p className="card-stats">지금 {hud.othersFlying}명이 하늘에서 연을 날리고 있어요</p>}

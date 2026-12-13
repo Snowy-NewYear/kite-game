@@ -17,6 +17,10 @@ export interface WindEffect {
   zoneSizeAdd: number;
   drainMult: number;
   visualStrength: number;
+  /** 기본 상승량 배율 */
+  climbMult: number;
+  /** 초록 구간이 위아래로 오가는 폭 (중력 이상, 게이지 비율) */
+  zoneWave: number;
 }
 
 export const NO_WIND_EFFECT: WindEffect = {
@@ -29,6 +33,8 @@ export const NO_WIND_EFFECT: WindEffect = {
   zoneSizeAdd: 0,
   drainMult: 1,
   visualStrength: 0,
+  climbMult: 1,
+  zoneWave: 0,
 };
 
 /** 효과가 갑자기 켜지거나 꺼지지 않도록 앞뒤로 섞는 시간 */
@@ -137,5 +143,7 @@ export function windEffect(w: WindState): WindEffect {
     zoneSizeAdd: cfg.zoneSizeAdd * blend,
     drainMult: scale(cfg.drainMult),
     visualStrength: cfg.visualStrength * blend,
+    climbMult: scale(cfg.climbMult),
+    zoneWave: 0,
   };
 }

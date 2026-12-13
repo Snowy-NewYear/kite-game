@@ -1,9 +1,10 @@
-import { WIND, type WindKind } from '../constants';
+import type { ChipInfo, EventInfo } from '../gameEvents';
+import { eventIconUrl } from '../eventIcons';
 
 export interface Popup {
   id: number;
   text: string;
-  tone: 'good' | 'perfect' | 'combo';
+  tone: 'good' | 'perfect' | 'combo' | 'star' | 'miss';
 }
 
 /** 다른 사람 연 옆 이름표 (화면 비율 좌표) */
@@ -19,22 +20,41 @@ export interface GhostTag {
   crashed: boolean;
 }
 
+export interface EventCardState {
+  id: number;
+  info: EventInfo;
+  /** 카드 가운데의 세로 위치 (무대 높이 비율) — 연·달을 피해 고른 자리 */
+  top: number;
+  /** 가로 가운데 (무대 너비 비율) — 게이지를 뺀 영역의 가운데 */
+  left: number;
+}
+
 interface Props {
-  windStage: 'calm' | 'warning' | 'active';
-  windKind: WindKind;
-  windTimer: number;
+  card: EventCardState | null;
+  chip: ChipInfo | null;
+  popup: Popup | null;
+  ghosts: readonly GhostTag[];
+  /** 연속 시간 표시 (게이지 바로 위·왼쪽) */
   streak: number;
   combo: number;
   showStreak: boolean;
-  popup: Popup | null;
-  ghosts: readonly GhostTag[];
+  /** 연속 시간 표시 자리 (무대 비율): 게이지 왼쪽 위 */
+  streakAt: { right: number; top: number };
+  /** 판정 문구 자리 (무대 비율): 게이지 왼쪽 아래 영역 가운데 */
+  judgeAt: { left: number; top: number };
 }
 
-const cfg = (k: WindKind) => (k === 'normal' ? null : WIND.KINDS[k]);
-
-/** STEP 2 진행 중 화면 위 정보: 바람 경고, PERFECT 문구, 함께 나는 사람 이름표 (연속 시간·콤보는 게이지 위에 render.ts가 그린다) */
-export default function FlightHud({ windStage, windKind, windTimer, popup, ghosts }: Props) {
-  const wind = cfg(windKind);
+/**
+ * STEP 2 화면 위 정보. 서로 겹치지 않게 자리를 나눈다:
+ *   - 이벤트 안내 카드: 가운데(연·달을 피한 높이), 1.8초 뒤 사라짐
+ *   - 이벤트 상태 칩: 왼쪽 위 (이름 + 남은 시간, 한 줄)
+ *   - 연속 시간·콤보: 게이지 왼쪽 위
+ *   - 판정(GOOD·PERFECT·MISS): 화면 아래쪽 가운데
+ * 모두 pointer-events: none 이라 조작을 막지 않는다.
+ */
+export default function FlightHud({ card, chip, popup, ghosts, streak, combo, showStreak, streakAt, judgeAt }: Props) {
+  // 안내 카드가 떠 있는 동안 같은 이벤트의 칩은 숨긴다 (같은 내용이 두 번 보이지 않게)
+  const showChip = chip && !(card && card.info.key === chip.key);
   return (
     <>
       {ghosts.map((g) => (
@@ -52,25 +72,43 @@ export default function FlightHud({ windStage, windKind, windTimer, popup, ghost
         </div>
       ))}
 
-      {windStage === 'warning' && wind && (
-        <div className="wind-chip wind-chip--warn" role="status">
-          <span className="wind-chip__mark" aria-hidden>
-            !
-          </span>
-          <b>{wind.label} 주의</b>
-          <span>{wind.hint}</span>
-          <span className="wind-chip__time">{Math.max(0, windTimer).toFixed(1)}</span>
+      {showChip && (
+        <div className={`event-chip event-chip--${chip.tone}${chip.pending ? ' is-pending' : ''}`} role="status">
+          <img className="event-chip__icon" src={eventIconUrl(chip.icon)} alt="" />
+          <b className="event-chip__name">{chip.label}</b>
+          <span className="event-chip__time">{chip.remain}</span>
         </div>
       )}
-      {windStage === 'active' && wind && (
-        <div className={`wind-chip wind-chip--${windKind}`} role="status">
-          <b>{wind.label}</b>
-          <span>{wind.hint}</span>
+
+      {card && (
+        <div
+          key={card.id}
+          className={`event-card event-card--${card.info.tone}`}
+          // 가운데 기준으로 좌우 여백 8px씩: 화면 왼쪽 끝이나 게이지에 닿지 않게
+          style={{ top: `${card.top * 100}%`, left: `${card.left * 100}%`, maxWidth: `calc(${card.left * 200}% - 16px)` }}
+          role="alert"
+        >
+          <img className="event-card__icon" src={eventIconUrl(card.info.icon)} alt="" />
+          <div className="event-card__text">
+            <b className="event-card__name">{card.info.label}</b>
+            <span className="event-card__hint">{card.info.hint}</span>
+          </div>
+        </div>
+      )}
+
+      {showStreak && streak >= 0.3 && (
+        <div className={`streak-tag${combo > 0 ? ' is-combo' : ''}`} style={{ right: `${streakAt.right * 100}%`, top: `${streakAt.top * 100}%` }} aria-hidden>
+          연속 <b>{streak.toFixed(1)}초</b>
+          {combo > 0 && (
+            <>
+              {' · '}콤보 <b>×{combo}</b>
+            </>
+          )}
         </div>
       )}
 
       {popup && (
-        <div key={popup.id} className={`combo-pop combo-pop--${popup.tone}`} aria-live="polite">
+        <div key={popup.id} className={`judge-pop judge-pop--${popup.tone}`} style={{ left: `${judgeAt.left * 100}%`, top: `${judgeAt.top * 100}%` }} aria-live="polite">
           {popup.text}
         </div>
       )}

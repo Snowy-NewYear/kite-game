@@ -228,9 +228,10 @@ describe('난이도 증가', () => {
   it('구간을 놓쳤을 때 균형이 줄어드는 속도도 시간이 갈수록 빨라진다', () => {
     const drainAt = (t: number) => -balanceRate(0, difficultyAt(t).drainBonus);
     const partialAt = (t: number) => balanceRate(0.1, difficultyAt(t).drainBonus);
-    expect(drainAt(30)).toBeGreaterThan(drainAt(0) * 1.2);
+    // 2026-12-13: 일반 플레이어도 3분을 버틸 수 있게 늘어나는 폭을 줄였다 (그래도 꾸준히 빨라진다)
+    expect(drainAt(30)).toBeGreaterThan(drainAt(0) * 1.1);
     expect(drainAt(90)).toBeGreaterThan(drainAt(30));
-    expect(drainAt(150)).toBeGreaterThan(drainAt(0) * 2);
+    expect(drainAt(150)).toBeGreaterThan(drainAt(0) * 1.5);
     expect(drainAt(400)).toBeGreaterThan(drainAt(150));
     expect(partialAt(90)).toBeLessThan(partialAt(0));
     // 완전히 맞춘 상태에선 여전히 회복된다

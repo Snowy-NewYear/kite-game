@@ -5,7 +5,7 @@ import { COMBO } from '../constants';
 import type { ComboState, SimEvent } from '../types';
 
 export function createCombo(): ComboState {
-  return { streak: 0, combo: 0, tier: 'none', maxCombo: 0, bestStreak: 0 };
+  return { streak: 0, combo: 0, tier: 'none', maxCombo: 0, bestStreak: 0, outTime: 0 };
 }
 
 /** PERFECT COMBO 횟수: 연속 10초 = 1, 이후 5초마다 +1 */
@@ -18,6 +18,9 @@ export function updateCombo(c: ComboState, overlap: number, dt: number): { event
   const events: SimEvent[] = [];
 
   if (overlap < COMBO.MIN_OVERLAP) {
+    // 아주 잠깐 벗어난 것은 봐준다: 연속 시간은 멈추지만 끊기지는 않는다
+    c.outTime += dt;
+    if (c.outTime < COMBO.BREAK_GRACE && c.streak > 0) return { events };
     if (c.streak >= COMBO.GOOD_AT) events.push('comboBreak');
     c.streak = 0;
     c.combo = 0;
@@ -25,6 +28,7 @@ export function updateCombo(c: ComboState, overlap: number, dt: number): { event
     return { events };
   }
 
+  c.outTime = 0;
   const prev = c.streak;
   c.streak += dt;
   c.bestStreak = Math.max(c.bestStreak, c.streak);
