@@ -91,108 +91,35 @@ export function buildDesignedKite(px: number[]): HTMLCanvasElement {
   return c;
 }
 
-// ───────── 연 디자인 공방에서 만든 연 ─────────
-// 눈꽃마을 '연 공방'(world/merge/ui_extra.js viewKites)의 '만들어진 연 보기'와 같은 목록:
-//   내 연(sv_kite) + 다른 유저 연(마을이 window.SV_KITE_API를 채웠을 때) + 마을 주민 연 8개
-// 연날리기는 마을과 같은 주소(snowy-newyear.github.io)에서 열리므로 내 연은 같은 저장소에서 읽고,
-// 다른 유저 연은 마을 창(부모 창)의 SV_KITE_API.list()로 받는다. API가 없으면 내 연·주민 연만.
-
-export interface WorkshopKite {
-  /** 고르기에 쓰는 이름표 (같은 연은 같은 값) */
-  key: string;
-  name: string;
-  px: number[];
-  by: 'me' | 'user' | 'resident';
-}
+// ───────── 연 디자인 공방에서 만든 내 연 (sv_kite) ─────────
+// 공방의 '만들어진 연 보기'에 있는 주민 연·다른 사람 연은 예시 작품이라 날릴 수 없다. 날릴 수 있는 건 내가 만든 연뿐.
 
 const inKiteMask = (x: number, y: number) => !(x < 1 || x > 14 || y < 1 || y > 18);
 
-/** 마을 주민 연 (마을 공방의 KP와 같은 무늬 — 마을 쪽을 바꾸면 여기도 같이) */
-const RESIDENT_KITES: ReadonlyArray<[string, (x: number, y: number) => number]> = [
-  ['양 사장님', (x, y) => (x === 1 || x === 14 || y === 1 || y === 18 ? 1 : y < 10 ? 2 : 7)],
-  ['아기 양', (_x, y) => [2, 3, 4, 5, 7, 8][Math.floor((y - 1) / 3) % 6]],
-  ['쥐 사장님', (x, y) => (((x >> 1) + (y >> 1)) % 2 ? 4 : 5)],
-  ['호랑이 사장님', (x, y) => ((x + y) % 4 < 2 ? 3 : 1)],
-  ['소 아저씨', (x, y) => (x === 1 || x === 14 || y === 1 || y === 18 ? 2 : Math.abs(x - 7.5) + Math.abs(y - 9.5) < 6 ? 4 : 0)],
-  ['돼지 사장님', (x, y) => ((x + y) % 3 ? 10 : 0)],
-  ['용 사장님', (x) => (x < 8 ? 6 : 15)],
-  ['훈장님', (_x, y) => (y % 4 < 2 ? 12 : 13)],
-];
-
-function residentPx(f: (x: number, y: number) => number): number[] {
-  const a = new Array(KITE_GRID.W * KITE_GRID.H).fill(-1);
-  for (let y = 0; y < KITE_GRID.H; y++) for (let x = 0; x < KITE_GRID.W; x++) if (inKiteMask(x, y)) a[y * KITE_GRID.W + x] = f(x, y);
-  return a;
-}
-
-/** 공방 연 그림이 맞는 모양인지 (16×20, 색 번호 0~15, 칠한 칸이 있어야) → 정리된 배열 또는 null */
+/** 공방 형식(16×20, 색 0~15 / 빈칸 -1)인지 검사해서 정리한 그림. 칠한 칸이 minFilled보다 적으면 null */
 export function cleanKitePx(v: unknown, minFilled = 1): number[] | null {
   if (!Array.isArray(v) || v.length !== KITE_GRID.W * KITE_GRID.H) return null;
-  const px = v.map((n) => (Number.isInteger(n) && n >= 0 && n < KITE_PALETTE.length ? (n as number) : -1));
-  return px.filter((n) => n >= 0).length >= minFilled ? px : null;
+  const px = v.map((c, i) => {
+    const n = typeof c === 'number' && Number.isInteger(c) && c >= 0 && c < KITE_PALETTE.length ? c : -1;
+    return inKiteMask(i % KITE_GRID.W, Math.floor(i / KITE_GRID.W)) ? n : -1;
+  });
+  return px.filter((c) => c >= 0).length >= minFilled ? px : null;
 }
 
-/** 같은 그림이면 같은 값 (다른 유저 연을 다시 불러와도 고른 연이 유지되게) */
-export function kitePxKey(px: readonly number[]): string {
-  let h = 2166136261;
-  for (const n of px) h = Math.imul(h ^ (n + 2), 16777619) >>> 0;
-  return h.toString(36);
-}
+// ───────── 마을 연 가게에서 산 연 ─────────
+// 마을과 같은 주소(snowy-newyear.github.io)라 마을 저장소를 그대로 읽는다.
+// sv_inv = { 물건 id: 개수 } (마을 상점이 사고팔 때 쓰는 가방)
 
-/** 마을 주민 연 (언제나 있음) */
-export function residentKites(): WorkshopKite[] {
-  return RESIDENT_KITES.map(([name, f], i) => ({ key: `ws:res:${i}`, name, px: residentPx(f), by: 'resident' as const }));
-}
-
-type KiteApi = { list?: () => Promise<unknown> | unknown };
-
-/** 마을 창(부모)이나 이 창에 연 공유 API가 있으면 */
-function kiteApi(win: Window = window): KiteApi | null {
-  const look = (w: Window | null | undefined): KiteApi | null => {
-    try {
-      const api = (w as unknown as { SV_KITE_API?: KiteApi } | null)?.SV_KITE_API;
-      return api && typeof api.list === 'function' ? api : null;
-    } catch {
-      return null; // 다른 주소의 창은 들여다볼 수 없다
-    }
-  };
-  return look(win) ?? (win.parent !== win ? look(win.parent) : null);
-}
-
-/** 다른 유저가 만든 연 (API가 없거나 실패하면 빈 목록) */
-export async function otherUserKites(win: Window = window): Promise<WorkshopKite[]> {
-  const api = kiteApi(win);
-  if (!api?.list) return [];
+/** 마을 가방에 그 물건이 있는지 */
+export function ownsVillageItem(id: string, win: Window = window): boolean {
   try {
-    const raw = await api.list();
-    if (!Array.isArray(raw)) return [];
-    const mine = readPlayerKite();
-    const mineKey = mine ? kitePxKey(mine) : '';
-    const seen = new Set<string>();
-    const out: WorkshopKite[] = [];
-    for (const k of raw) {
-      const px = cleanKitePx((k as { px?: unknown })?.px);
-      if (!px) continue;
-      const key = kitePxKey(px);
-      if (key === mineKey || seen.has(key)) continue; // 내 연·같은 그림은 한 번만
-      seen.add(key);
-      const name = String((k as { name?: unknown }).name ?? '익명').slice(0, 10) || '익명';
-      out.push({ key: `ws:user:${key}`, name, px, by: 'user' });
-    }
-    return out.slice(0, 60);
+    const inv = JSON.parse(win.localStorage.getItem('sv_inv') ?? 'null') as Record<string, unknown> | null;
+    const n = inv && typeof inv === 'object' ? Number(inv[id]) : 0;
+    return Number.isFinite(n) && n > 0;
   } catch {
-    return [];
+    return false;
   }
 }
-
-/** 공방 연 전체 (내 연 → 다른 유저 연 → 주민 연), 공방 갤러리와 같은 순서 */
-export async function workshopKites(win: Window = window): Promise<WorkshopKite[]> {
-  const mine = readPlayerKite();
-  const own: WorkshopKite[] = mine ? [{ key: 'mine', name: '내가 만든 연', px: mine, by: 'me' }] : [];
-  return [...own, ...(await otherUserKites(win)), ...residentKites()];
-}
-
-// ───────── 그림 불러오기 ─────────
 
 function load(url: string): HTMLImageElement {
   const img = new Image();

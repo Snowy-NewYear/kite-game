@@ -1,118 +1,79 @@
-import { useEffect, useMemo, useState } from 'react';
-import { workshopLook, type KiteLook } from '../kiteChoices';
-import { workshopKites, type WorkshopKite } from '../village';
+import { useMemo, useState } from 'react';
+import type { KiteLook, KiteOption } from '../kiteChoices';
 
-interface Props {
-  /** 기본 연 (전통 연 4가지) */
-  kites: KiteLook[];
-  /** 지금 고른 연 (기본 연 또는 공방 연) */
-  selected: KiteLook;
-  onPick: (kite: KiteLook) => void;
-}
-
-/**
- * 시작 화면의 연 고르기. 위: 기본 연 4가지, 아래: '공방 연' 칸 — 누르면 연 디자인 공방에서 만든 연을 모두 보고 고른다.
- * 연 그림은 도트 그대로 키워서 보여 준다.
- */
-export default function KitePicker({ kites, selected, onPick }: Props) {
-  const thumbs = useMemo(() => kites.map((k) => toThumb(k.sprite)), [kites]);
-  const [galleryOpen, setGalleryOpen] = useState(false);
-  const wsPicked = !kites.some((k) => k.id === selected.id);
-  const selThumb = useMemo(() => (wsPicked ? toThumb(selected.sprite) : ''), [wsPicked, selected]);
+/** 시작 화면 맨 위 [연 선택하기] 버튼: 지금 고른 연 그림 + 이름 */
+export function KiteSelectButton({ kite, onOpen }: { kite: KiteLook; onOpen: () => void }) {
+  const thumb = useMemo(() => toThumb(kite.sprite), [kite]);
   return (
-    <>
-      <div className="kite-picker" role="radiogroup" aria-label="날릴 연 고르기">
-        {kites.map((k, i) => (
-          <button
-            key={k.id}
-            type="button"
-            role="radio"
-            aria-checked={k.id === selected.id}
-            className={`kite-pick${k.id === selected.id ? ' kite-pick--on' : ''}`}
-            onClick={() => onPick(k)}
-          >
-            <img src={thumbs[i]} alt="" draggable={false} />
-            <span>{k.name}</span>
-          </button>
-        ))}
-      </div>
-      <button type="button" className={`kite-ws-open${wsPicked ? ' is-on' : ''}`} onClick={() => setGalleryOpen(true)}>
-        {wsPicked ? <img src={selThumb} alt="" draggable={false} /> : <span className="kite-ws-open__icon" aria-hidden>🪁</span>}
-        <span className="kite-ws-open__text">
-          <b>{wsPicked ? selected.name : '공방 연 고르기'}</b>
-          {wsPicked && <small>· 변경</small>}
-        </span>
-      </button>
-      {galleryOpen && (
-        <WorkshopGallery
-          selected={selected.id}
-          onClose={() => setGalleryOpen(false)}
-          onPick={(k) => {
-            onPick(workshopLook(k));
-            setGalleryOpen(false);
-          }}
-        />
-      )}
-    </>
+    <button type="button" className="v-btn kite-select" onClick={onOpen}>
+      <img src={thumb} alt="" draggable={false} />
+      <span className="kite-select__text">
+        <b>연 선택하기</b>
+        <small>{kite.name}</small>
+      </span>
+    </button>
   );
 }
 
-/** 연 디자인 공방의 '만들어진 연 보기'처럼: 큰 미리보기 + 작은 연 목록 */
-function WorkshopGallery({ selected, onPick, onClose }: { selected: string; onPick: (k: WorkshopKite) => void; onClose: () => void }) {
-  const [list, setList] = useState<WorkshopKite[] | null>(null);
-  const [cur, setCur] = useState(0);
-  useEffect(() => {
-    let alive = true;
-    void workshopKites().then((l) => {
-      if (!alive) return;
-      setList(l);
-      const i = l.findIndex((k) => k.key === selected);
-      setCur(i >= 0 ? i : 0);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [selected]);
-  const thumbs = useMemo(() => (list ?? []).map((k) => toThumb(workshopLook(k).sprite)), [list]);
-  const pick = list?.[cur];
+interface Props {
+  options: KiteOption[];
+  selected: KiteLook;
+  onPick: (kite: KiteLook) => void;
+  onClose: () => void;
+}
+
+const LOCK_NOTE = {
+  shop: '마을 연 가게에서 사면 날릴 수 있어요.',
+  workshop: '마을 연 디자인 공방에서 연을 만들면 날릴 수 있어요.',
+} as const;
+
+/**
+ * 연 고르기 창. 아직 못 쓰는 연은 회색 그림에 자물쇠, 누르면 어디서 얻는지 알려 준다.
+ * 연 그림은 도트 그대로 키워서 보여 준다.
+ */
+export default function KitePicker({ options, selected, onPick, onClose }: Props) {
+  const thumbs = useMemo(() => options.map((o) => toThumb(o.look.sprite, !!o.locked)), [options]);
+  const [cur, setCur] = useState(() => Math.max(0, options.findIndex((o) => o.look.id === selected.id)));
+  const pick = options[cur];
   return (
-    <div className="overlay ws-overlay" role="dialog" aria-modal="true" aria-label="공방 연 고르기">
-      <div className="v-card ws-card">
-        <h2 className="card-title">공방 연</h2>
-        {!list ? (
-          <p className="card-text">불러오는 중…</p>
-        ) : (
-          <>
-            <div className="ws-top">
-              {pick && <img className="ws-big" src={thumbs[cur]} alt="" draggable={false} />}
-              <div className="ws-info">
-                <b>{pick?.name}</b>
-                <small>{pick?.by === 'me' ? '내 연' : pick?.by === 'user' ? '친구의 연' : '주민의 연'}</small>
-              </div>
-            </div>
-            <div className="ws-grid" role="radiogroup" aria-label="공방에서 만든 연">
-              {list.map((k, i) => (
-                <button
-                  key={k.key}
-                  type="button"
-                  role="radio"
-                  aria-checked={i === cur}
-                  className={`ws-item${i === cur ? ' is-on' : ''}${k.by === 'me' ? ' is-me' : ''}`}
-                  onClick={() => setCur(i)}
-                >
-                  <img src={thumbs[i]} alt="" draggable={false} />
-                  <span>{k.name}</span>
-                </button>
-              ))}
-            </div>
-            <p className="ws-note">공방에서 만든 연을 사용할 수 있어요.</p>
-          </>
-        )}
-        <div className="card-actions card-actions--row">
+    <div className="overlay kp-overlay" role="dialog" aria-modal="true" aria-label="연 선택하기">
+      <div className="v-card kp-card">
+        <h2 className="card-title">연 선택하기</h2>
+        <div className="kp-grid" role="radiogroup" aria-label="날릴 연">
+          {options.map((o, i) => (
+            <button
+              key={o.look.id}
+              type="button"
+              role="radio"
+              aria-checked={i === cur}
+              aria-disabled={!!o.locked}
+              className={`kp-item${i === cur ? ' is-on' : ''}${o.locked ? ' is-locked' : ''}`}
+              onClick={() => setCur(i)}
+            >
+              <span className="kp-thumb">
+                <img src={thumbs[i]} alt="" draggable={false} />
+                {o.locked && <i className="kp-lock" aria-label="잠김" />}
+              </span>
+              <span className="kp-name">{o.look.name}</span>
+            </button>
+          ))}
+        </div>
+        <p className={`kp-note${pick?.locked ? ' is-locked' : ''}`}>{pick?.locked ? LOCK_NOTE[pick.locked] : `${pick?.look.name}으로 날려요.`}</p>
+        <div className="card-actions card-actions--row kp-actions">
           <button type="button" className="v-btn" onClick={onClose}>
             닫기
           </button>
-          <button type="button" className="v-btn v-btn--main" disabled={!pick} onClick={() => pick && onPick(pick)}>
+          <button
+            type="button"
+            className="v-btn v-btn--main"
+            disabled={!pick || !!pick.locked}
+            onClick={() => {
+              if (pick && !pick.locked) {
+                onPick(pick.look);
+                onClose();
+              }
+            }}
+          >
             선택
           </button>
         </div>
@@ -121,8 +82,8 @@ function WorkshopGallery({ selected, onPick, onClose }: { selected: string; onPi
   );
 }
 
-/** 16×20 칸 안에 가운데 맞춰 3배로 키운 그림 (연마다 크기가 달라도 칸 크기는 같게) */
-function toThumb(sprite: HTMLCanvasElement): string {
+/** 16×20 칸 안에 가운데 맞춰 3배로 키운 그림 (연마다 크기가 달라도 칸 크기는 같게). 잠긴 연은 회색 */
+function toThumb(sprite: HTMLCanvasElement, gray = false): string {
   const Z = 3;
   const c = document.createElement('canvas');
   c.width = 16 * Z;
@@ -132,5 +93,21 @@ function toThumb(sprite: HTMLCanvasElement): string {
   const w = sprite.width * Z;
   const h = sprite.height * Z;
   g.drawImage(sprite, Math.round((c.width - w) / 2), Math.round((c.height - h) / 2), w, h);
+  if (gray) {
+    try {
+      const img = g.getImageData(0, 0, c.width, c.height);
+      const d = img.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const l = Math.round(d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11);
+        const v = Math.round(110 + l * 0.45);
+        d[i] = v;
+        d[i + 1] = v;
+        d[i + 2] = v + 6;
+      }
+      g.putImageData(img, 0, 0);
+    } catch {
+      g.globalAlpha = 0.4;
+    }
+  }
   return c.toDataURL();
 }

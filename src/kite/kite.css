@@ -52,7 +52,7 @@
 /* ───── 상단 HUD ───── */
 .kite-hud {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: 1fr auto auto;
   align-items: center;
   gap: 10px;
   padding: calc(8px + env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) 8px max(12px, env(safe-area-inset-left, 0px));
@@ -1543,3 +1543,257 @@
 /* 결과 화면 아래 버튼 셋(처음으로·랭킹·마을로)은 한 줄에 */
 .card-actions .card-actions--row.card-actions--three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .card-actions--three .v-btn { min-width: 0; padding-left: 4px; padding-right: 4px; white-space: nowrap; }
+
+/* ───── 오른쪽 위 톱니바퀴 (다른 마을 게임과 같은 자리·모양) ───── */
+.gear-btn { display: grid; place-items: center; }
+.gear-btn svg { fill: #fff3d6; }
+.gear-btn:disabled { opacity: 0.45; }
+
+/* ───── 시작 화면: [연 선택하기] · [게임 방법][게임 시작] ───── */
+.start-card { gap: 12px; }
+.kite-select {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 14px;
+  text-align: left;
+}
+.kite-select img {
+  width: 40px;
+  height: 50px;
+  image-rendering: pixelated;
+  border-radius: 8px;
+  background: #f3ead9;
+}
+.kite-select__text { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.kite-select__text b { font-weight: 400; font-size: 17px; color: var(--indigo); }
+.kite-select__text small { font-size: 13px; color: var(--brown-soft); }
+.kite-select::after { content: '›'; font-size: 26px; color: var(--brown-soft); line-height: 1; }
+.card-actions .start-actions,
+.start-actions { grid-template-columns: 1fr 1fr; }
+
+/* ───── 연 선택하기 창 ───── */
+.kp-overlay { z-index: 6; }
+.kp-card { gap: 10px; }
+.kp-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.kp-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 4px 6px;
+  border: 2px solid #e6d3b0;
+  border-radius: 12px;
+  background: #fff8e6;
+  color: var(--brown);
+  font: inherit;
+  cursor: pointer;
+}
+.kp-item.is-on { border-color: var(--red); box-shadow: 0 0 0 2px #f3c9bf; }
+.kp-item.is-locked { background: #ecebec; border-color: #cfcdd2; color: #8a8790; }
+.kp-item.is-locked.is-on { border-color: #8a8790; box-shadow: 0 0 0 2px #d6d4da; }
+.kp-thumb { position: relative; display: block; }
+.kp-thumb img { display: block; width: 48px; height: 60px; image-rendering: pixelated; }
+.kp-name { max-width: 100%; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 회색 도트 자물쇠 */
+.kp-lock {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 20px;
+  height: 18px;
+  margin: -6px 0 0 -10px;
+  border: 2px solid #4b4852;
+  border-radius: 3px;
+  background: #8f8c96;
+  box-shadow: inset 0 -3px 0 #75727c;
+}
+.kp-lock::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: -12px;
+  width: 8px;
+  height: 9px;
+  border: 3px solid #4b4852;
+  border-bottom: 0;
+  border-radius: 7px 7px 0 0;
+}
+.kp-lock::after {
+  content: '';
+  position: absolute;
+  left: 7px;
+  top: 4px;
+  width: 2px;
+  height: 5px;
+  background: #4b4852;
+}
+.kp-note { margin: 0; min-height: 1.4em; font-size: 13px; text-align: center; color: var(--brown-soft); word-break: keep-all; }
+.kp-note.is-locked { color: #7a6f86; }
+.kp-actions .v-btn--main:disabled { opacity: 0.5; filter: grayscale(0.6); }
+
+/* ───── 설정 창 ───── */
+.settings-overlay { z-index: 7; }
+.settings-card { gap: 12px; }
+.set-rows { display: grid; gap: 8px; }
+.set-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: #f3ead9;
+}
+.set-row__label { font-size: 16px; color: var(--brown); }
+.set-switch {
+  position: relative;
+  width: 74px;
+  height: 32px;
+  padding: 0;
+  border: 2px solid #b9a98f;
+  border-radius: 999px;
+  background: #d9cfbf;
+  color: #6f6252;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.set-switch.is-on { border-color: #5f9e57; background: #9fd0a3; color: #234a20; }
+.set-switch__text { position: absolute; top: 50%; right: 12px; transform: translateY(-50%); }
+.set-switch.is-on .set-switch__text { right: auto; left: 12px; }
+.set-switch__knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #fffaf0;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.18);
+  transition: left 0.15s;
+}
+.set-switch.is-on .set-switch__knob { left: 44px; }
+
+/* ───── 결과 화면: 전체 순위 ───── */
+.rank-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 2px 4px;
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: #fff3c4;
+  color: #7a5a12;
+  font-size: 14px;
+}
+.rank-line b { font-weight: 400; font-size: 22px; color: var(--red); }
+.rank-line small { font-size: 12px; opacity: 0.8; }
+.rank-line__note { flex-basis: 100%; font-size: 11px; text-align: center; color: #9a7d3a; }
+.rank-line.is-loading { background: #f3ead9; color: var(--brown-soft); }
+.card-actions .card-actions--row.card-actions--two { grid-template-columns: 1fr 1fr; }
+
+/* ───── 가운데 버튼 = 마을 연 가게의 얼레 ───── */
+.tap-wrap {
+  --tap-size: clamp(108px, 30vw, 132px);
+  border-radius: 18px;
+  box-shadow: none;
+}
+.tap-wrap.is-pressed { transform: translateY(3px); box-shadow: none; }
+.tap-btn {
+  position: relative;
+  padding: 0;
+  border-radius: 18px;
+  background: transparent;
+}
+.tap-face,
+.is-pressed .tap-face {
+  position: relative;
+  display: block;
+  border-radius: 18px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--brown);
+}
+.reel-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 4px 0 rgba(70, 44, 36, 0.35));
+}
+.is-pressed .reel-canvas { filter: drop-shadow(0 1px 0 rgba(70, 44, 36, 0.35)); }
+/* 글자는 얼레 아래 나무 판 위에 작은 이름표로 */
+.tap-face .tap-label {
+  position: absolute;
+  left: 50%;
+  bottom: -4px;
+  transform: translateX(-50%);
+  padding: 2px 10px;
+  border: 2px solid #462c24;
+  border-radius: 999px;
+  background: #fff3d6;
+  color: #462c24;
+  font-size: min(16px, calc(var(--tap-size) * 0.14));
+  text-shadow: none;
+  box-shadow: 0 2px 0 rgba(70, 44, 36, 0.4);
+}
+.tap-face .tap-sub {
+  position: absolute;
+  left: 50%;
+  bottom: -24px;
+  transform: translateX(-50%);
+  color: var(--brown-soft);
+  font-size: 11px;
+}
+.tap-btn.is-now .tap-label { background: #ffe07a; }
+.kite-controls { padding-bottom: calc(26px + env(safe-area-inset-bottom, 0px)); }
+
+/* ───── 가게 응원 말풍선 (캔버스 위 또렷한 글자) ───── */
+.cheer-bubble {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 1;
+  padding: 4px 10px;
+  border: 2px solid #3b2d6b;
+  border-radius: 10px;
+  background: #fff8ec;
+  color: #3b2d6b;
+  font-size: 13px;
+  line-height: 1.25;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 2px 0 rgba(59, 45, 107, 0.25);
+  margin-top: -9px;
+}
+.cheer-bubble[hidden] { display: none; }
+/* 말꼬리: 응원하는 가게 쪽으로 */
+.cheer-bubble::before,
+.cheer-bubble::after {
+  content: '';
+  position: absolute;
+  left: var(--tail, 50%);
+  border: 7px solid transparent;
+  transform: translateX(-50%);
+}
+.cheer-bubble::before { top: 100%; border-top-color: #3b2d6b; }
+.cheer-bubble::after { top: calc(100% - 3px); border-top-color: #fff8ec; }
+.cheer-bubble.is-pop span { display: inline-block; animation: cheer-pop 160ms ease-out; }
+@keyframes cheer-pop { from { transform: translateY(4px) scale(0.85); } to { transform: none; } }
+
+/* 결과 화면을 한 화면에 (전체 순위 줄이 늘어난 만큼 촘촘하게) */
+.result-card { gap: 7px; padding-top: 14px; padding-bottom: 14px; }
+.result-card .card-title { font-size: 22px; }
+.result-card .title-badge { padding: 6px 12px; }
+.result-card .title-badge b { font-size: 16px; }
+.result-card .result-list { gap: 0; }
+.result-card .result-list div { padding: 3px 2px 4px; }
+.result-card .result-list dd { font-size: 18px; }
+.result-card .result-list .result-big { font-size: 26px; }
+.result-card .next-title { margin: 0; }
+.result-card .rank-line { padding: 4px 10px; }

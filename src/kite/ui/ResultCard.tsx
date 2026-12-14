@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import type { GameOutcome } from '../stats';
 import { formatMeters, formatSeconds } from '../storage';
+import type { RankInfo } from '../villageRank';
 
 interface Props {
   outcome: GameOutcome;
@@ -9,7 +10,22 @@ interface Props {
   /** 처음 화면(게임 방법·연 고르기)으로 */
   onHome: () => void;
   onVillage: () => void;
-  onRanking: () => void;
+  /** 마을 랭킹 게시판 기준 내 전체 순위 ('loading' = 받는 중, null = 마을 밖이라 순위 없음) */
+  rank: RankInfo | null | 'loading';
+}
+
+/** 전체 순위 한 줄: 로그인한 사람은 게시판에 올라간 순위, 손님은 '이 기록이면 몇 등' */
+function RankLine({ rank }: { rank: RankInfo | null | 'loading' }) {
+  if (rank === null) return null;
+  if (rank === 'loading') return <p className="rank-line is-loading">전체 순위 확인 중…</p>;
+  return (
+    <p className="rank-line">
+      {rank.loggedIn ? '전체 랭킹 ' : '이 기록이면 전체 '}
+      <b>{rank.rank}등</b>
+      <small> / {rank.total}명</small>
+      {!rank.loggedIn && <span className="rank-line__note">로그인하면 마을 랭킹 게시판에 올라가요</span>}
+    </p>
+  );
 }
 
 const CONFETTI_COLORS = ['#c8574f', '#f2d27a', '#5d7bb0', '#9fd0a3', '#f6f1e7'];
@@ -45,7 +61,7 @@ const HEADINGS = {
   crash: '연이 떨어졌어요!',
 } as const;
 
-export default function ResultCard({ outcome, best, onRetry, onHome, onVillage, onRanking }: Props) {
+export default function ResultCard({ outcome, best, rank, onRetry, onHome, onVillage }: Props) {
   const { height, flightTime, isNewBest, title, isNewTitle, next, maxCombo, reason, cleared } = outcome;
   return (
     <div className="overlay">
@@ -53,6 +69,7 @@ export default function ResultCard({ outcome, best, onRetry, onHome, onVillage, 
       <div className={`v-card result-card${isNewBest || cleared ? ' is-best' : ''}`}>
         <h2 className="card-title">{HEADINGS[reason ?? 'crash']}</h2>
         {isNewBest && <p className="new-best">신기록!</p>}
+        <RankLine rank={rank} />
 
         <div className="title-badge">
           <span className="title-badge__label">{isNewTitle ? '새 칭호!' : '칭호'}</span>
@@ -92,12 +109,9 @@ export default function ResultCard({ outcome, best, onRetry, onHome, onVillage, 
           <button type="button" className="v-btn v-btn--main" onClick={onRetry}>
             재도전
           </button>
-          <div className="card-actions--row card-actions--three">
+          <div className="card-actions--row card-actions--two">
             <button type="button" className="v-btn" onClick={onHome}>
               처음으로
-            </button>
-            <button type="button" className="v-btn" onClick={onRanking}>
-              랭킹
             </button>
             <button type="button" className="v-btn" onClick={onVillage}>
               마을로

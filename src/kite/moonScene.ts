@@ -40,7 +40,6 @@ export const RABBIT_PAL = {
 
 /** 떡메 손잡이 색 (회색) */
 const WOOD = { edge: GRAY_RAMP[1], mid: GRAY_RAMP[2], light: GRAY_RAMP[3] } as const;
-const RICE = GRAY_RAMP[5];
 
 // ───────── 달 그림 (임시 디자인) ─────────
 // ※ 달 표면 세부 디자인은 레퍼런스 이미지를 받은 뒤 확정할 예정이다.
@@ -281,7 +280,10 @@ export function drawRabbitScene(g: CanvasRenderingContext2D, c: number, pose: Ra
   const im = moonImages();
   const feet = c + FEET_Y;
   const rx = c + RABBIT_X;
-  const bob = pose.mode === 'pound' ? (pose.lift > 0.6 ? -1 : pose.impact > 0.5 ? 1 : 0) : pose.mode === 'look' || pose.mode === 'reach' ? -1 : 0;
+  // 원본 그림(비율) 그대로: 팔·손잡이를 새로 그려 붙이지 않고, 통통 뛰는 움직임만 준다
+  const hopPound = pose.mode === 'pound' ? Math.round(pose.lift * 2) : 0;
+  const hopWave = pose.mode === 'wave' ? Math.round(Math.abs(Math.sin(pose.wave * 6)) * 3) : 0;
+  const bob = (pose.mode === 'look' || pose.mode === 'reach' ? -1 : 0) - hopPound - hopWave;
   const ry = feet - 31 + bob - Math.round(pose.hop ?? 0);
   const mx = c + MORTAR_X;
   const my = feet - 33;
@@ -292,41 +294,21 @@ export function drawRabbitScene(g: CanvasRenderingContext2D, c: number, pose: Ra
   g.fillRect(rx + 6, feet + 1, 20, 1);
   g.fillRect(mx + 4, feet + 1, 34, 1);
 
-  // 떡메: 머리 위치 (내림: 절구 안 / 들어올림: 절구 위, 토끼 쪽(오른쪽)으로 호를 그림)
-  const lift = pose.lift;
-  const headDown = { x: bowlCx - 1, y: my + 3 };
-  const headUp = { x: bowlCx + 7, y: my - 21 };
-  const arc = Math.sin(lift * Math.PI) * 3;
-  const head = {
-    x: Math.round(headDown.x + (headUp.x - headDown.x) * lift - arc),
-    y: Math.round(headDown.y + (headUp.y - headDown.y) * lift),
-  };
-  // 떡방아 중엔 두 손이 손잡이를 쥐고(왼쪽 절구를 보며), 손을 놓으면 떡메는 절구 안에 왼쪽으로 비스듬히 세워 둔다
+  const head = { x: bowlCx - 1, y: my + 3 };
+  // 떡메는 늘 절구 안에 비스듬히 세워 두고(토끼가 손으로 잡지 않는다), 떡방아 땐 토끼가 절구 옆에서 콩콩 뛴다
   const pounding = pose.mode === 'pound';
-  const grip = pounding ? { x: rx + 7, y: ry + 22 - Math.round(lift * 3) } : { x: bowlCx - 10, y: my - 18 };
+  const grip = { x: bowlCx - 10, y: my - 18 };
 
   // 그리는 순서: 절구 → 떡메 → 토끼 → 손 (토끼가 절구 앞쪽 오른편에 선다)
   const sprite = gray(pounding ? im.left : pose.mode === 'wave' || pose.mode === 'hold' ? im.down : im.right);
   const mortar = gray(im.mortar);
   const mallet = gray(im.mallet);
   if (mortar) g.drawImage(mortar, mx, my);
-  // 떡이 톡 튄다
-  if (pose.impact > 0) {
-    const up = Math.round((1 - pose.impact) * 6);
-    g.fillStyle = RICE;
-    g.fillRect(bowlCx - 9, my + 2 - up, 2, 1);
-    g.fillRect(bowlCx + 8, my + 1 - up, 1, 1);
-    g.fillRect(bowlCx + 2, my - 2 - up, 1, 1);
-  }
   handle(g, grip.x, grip.y, head.x, head.y + 3);
   if (mallet) g.drawImage(mallet, head.x - 6, head.y - 3);
   if (sprite) g.drawImage(sprite, rx, ry);
 
-  if (pounding) {
-    // 두 손으로 떡메 손잡이를 쥔다
-    paw(g, grip.x + 1, grip.y, false);
-    paw(g, grip.x - 2, grip.y - 3, false);
-  }
+
   if (pose.mode === 'look' || pose.mode === 'reach') {
     // 고개를 들어 연 쪽(오른쪽)을 본다 '!'
     const ex = pose.exclaim;
@@ -352,14 +334,6 @@ export function drawRabbitScene(g: CanvasRenderingContext2D, c: number, pose: Ra
       heart(g, rx + 6 + i * 12 + Math.round(Math.sin(t * 6 + i) * 2), ry - 2 - Math.round(t * 14));
       g.globalAlpha = 1;
     }
-  }
-  if (pose.mode === 'wave') {
-    // 반갑게 손 흔들기: 오른손(연 쪽)을 들고 좌우로
-    const w = Math.sin(pose.wave * 9);
-    const px = rx + 28 + Math.round(w * 1.5);
-    const py = ry + 16 - Math.round(Math.abs(w));
-    arm(g, rx + 22, ry + 26, px, py + 3);
-    paw(g, px, py, true);
   }
 }
 
@@ -395,16 +369,6 @@ function paw(g: CanvasRenderingContext2D, x: number, y: number, open: boolean) {
     g.fillStyle = P.pink;
     g.fillRect(x, y, 1, 1);
   }
-}
-
-/** 토끼 팔 (달 위 짧은 팔) */
-function arm(g: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number) {
-  const P = RABBIT_PAL;
-  const n = Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0))));
-  g.fillStyle = P.outline;
-  for (let i = 0; i <= n; i++) g.fillRect(Math.round(x0 + ((x1 - x0) * i) / n) - 2, Math.round(y0 + ((y1 - y0) * i) / n) - 1, 4, 3);
-  g.fillStyle = P.fur;
-  for (let i = 0; i <= n; i++) g.fillRect(Math.round(x0 + ((x1 - x0) * i) / n) - 1, Math.round(y0 + ((y1 - y0) * i) / n), 2, 1);
 }
 
 function heart(g: CanvasRenderingContext2D, x: number, y: number) {

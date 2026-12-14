@@ -3,11 +3,9 @@ import type { PointerEvent as ReactPointerEvent } from 'react';
 import { kiteAudio } from './audio';
 import { CLEAR_SCENE, COUNTDOWN_DURATION, MULTI, STEP1, VIBRATION } from './constants';
 import { kiteBgm } from './bgm';
-import { GlobalRanking } from './ranking';
 import { readPlayerAnimal } from './village';
-import { availableKites, readKiteChoice, saveKiteChoice, type KiteLook } from './kiteChoices';
-import KitePicker from './ui/KitePicker';
-import RankingPanel from './ui/RankingPanel';
+import { kiteOptions, readKiteChoice, saveKiteChoice, type KiteLook, type KiteOption } from './kiteChoices';
+import KitePicker, { KiteSelectButton } from './ui/KitePicker';
 import { setVibrationEnabled, vibrate } from './haptics';
 import { bonusFor, createSim, devJumpTo, heightMeters, isActivePhase, perfectChain, resetToIdle, startGame, stepSim, timeLeft } from './logic';
 import { cardFor, chipFor, type ChipInfo, type EventInfo } from './gameEvents';
@@ -22,11 +20,12 @@ import {
   type KiteSettings,
   type KiteStatsRepository,
 } from './storage';
-import { titleFor } from './titles';
 import type { Phase, Sim, SimEvent } from './types';
 import FlightHud, { type EventCardState, type GhostTag, type Popup } from './ui/FlightHud';
 import ResultCard from './ui/ResultCard';
-import SettingsToggles from './ui/SettingsToggles';
+import SettingsPanel, { GearButton } from './ui/SettingsPanel';
+import ReelFace, { type ReelState } from './ui/ReelFace';
+import { submitKiteRank, type RankInfo } from './villageRank';
 import DevAltitude from './ui/DevAltitude';
 import Tutorial from './ui/Tutorial';
 import './kite.css';
@@ -152,15 +151,22 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
   const [failHits, setFailHits] = useState(0);
   /** STEP 1 표시(커서): React 렌더 없이 매 프레임 위치를 바꾼다 → 타이밍이 부드럽고 정확 */
   const tapBtnRef = useRef<HTMLButtonElement>(null);
+  const cheerRef = useRef<HTMLDivElement>(null);
+  const reelRef = useRef<ReelState>({ dir: 0, flying: false });
   const cursorRef = useRef<HTMLDivElement>(null);
   const zoneRef = useRef<HTMLDivElement>(null);
   const judgeIdRef = useRef(0);
   const [pressed, setPressed] = useState(false);
   const [tapPulse, setTapPulse] = useState(0);
   const [settings, setSettings] = useState<KiteSettings>(() => loadSettings());
-  // 연 고르기: 기본 방패연·전통 연·마을에서 만든 내 연
-  const [kites] = useState(() => availableKites());
-  const [kite, setKite] = useState<KiteLook>(() => readKiteChoice(kites));
+  // 연 고르기: 연습용 연 · 연 가게에서 산 연 · 공방에서 만든 내 연 (못 쓰는 연은 자물쇠)
+  const [kiteOpts, setKiteOpts] = useState<KiteOption[]>(() => kiteOptions());
+  const [kite, setKite] = useState<KiteLook>(() => readKiteChoice(kiteOpts));
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const openPicker = useCallback(() => {
+    setKiteOpts(kiteOptions()); // 마을에서 새로 산 연·새로 만든 연이 바로 보이게
+    setPickerOpen(true);
+  }, []);
   const kiteRef = useRef(kite);
   kiteRef.current = kite;
   const pickKite = useCallback((k: KiteLook) => {
@@ -178,20 +184,12 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
   const slotRef = useRef<{ key: string; top: number; left: number } | null>(null);
   const roomRef = useRef<SkyRoom | null>(null);
 
-  // 랭킹: 전체 기록(공유 저장소) + 지금 마을(접속 중인 사람)
-  const rankingRef = useRef<GlobalRanking | null>(null);
-  const [, setRankTick] = useState(0);
-  const [rankingOpen, setRankingOpen] = useState(false);
+  // 랭킹: 게임 안에서는 보여 주지 않고, 끝났을 때 마을 랭킹 게시판 기준 내 전체 순위만 알려 준다
+  const [rankInfo, setRankInfo] = useState<RankInfo | null | 'loading'>(null);
+  const rankReqRef = useRef(0);
   const [tutorialOpen, setTutorialOpen] = useState(false);
-  useEffect(() => {
-    const r = new GlobalRanking(() => setRankTick((n) => n + 1));
-    rankingRef.current = r;
-    void r.connect();
-    return () => {
-      r.dispose();
-      rankingRef.current = null;
-    };
-  }, []);
+  /** 시작·결과 화면에서 톱니바퀴로 연 설정 창 (게임 중에는 일시정지가 같은 창을 연다) */
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   // 함께 날리기: 같은 페이지를 연 사람들과 연 상태를 주고받는다 (없으면 혼자 모드)
   useEffect(() => {
@@ -325,8 +323,14 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
         bestStreak: sim.combo.bestStreak,
         reason: sim.endReason,
       });
-      if (launched) void rankingRef.current?.submit(result.height, result.cleared, result.cleared ? sim.flightTime : 0);
-      roomRef.current?.publishBest(result.stats.bestHeight, result.stats.fastestClear);
+      // 마을 랭킹 게시판에 기록을 보내고 전체 순위를 받는다 (마을 밖이면 순위 없음)
+      const req = ++rankReqRef.current;
+      if (launched) {
+        setRankInfo('loading');
+        void submitKiteRank(result.height, result.cleared ? sim.flightTime : null).then((r) => {
+          if (rankReqRef.current === req) setRankInfo(r);
+        });
+      } else setRankInfo(null);
       statsRef.current = result.stats;
       repo.save(result.stats);
       setStats(result.stats);
@@ -492,16 +496,43 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
       if (import.meta.env.DEV && devHoldRef.current && sim.phase === 'step2') sim.balance = 1;
       const events = stepSim(sim, dt, input);
       events.forEach((ev) => handleEventRef.current(ev, sim));
+      // 얼레 버튼: 비행 중 누르면 풀기, 떼면 감기 / STEP 1에선 누를 때만 살짝 풀린다
+      const reel = reelRef.current;
+      reel.flying = sim.phase === 'step2';
+      reel.dir = sim.phase === 'step2' ? (input.pressed ? 1 : -1) : sim.phase === 'step1' && input.pressed ? 0.6 : 0;
 
       // 함께 날리기: 내 연 보내기 + 다른 사람 연 받기
       const room = roomRef.current;
       if (room && now - lastSend >= MULTI.SEND_INTERVAL_MS) {
         lastSend = now;
         room.publish(presenceFor(sim.phase, sim.kite, sim.altitude, sim.flightTime));
-        room.publishBest(statsRef.current.bestHeight, statsRef.current.fastestClear);
         ghosts = room.others();
       }
       rendererRef.current?.draw(sim, ghosts);
+      // 가게 응원 말풍선: 또렷한 글자로 (React 렌더 없이 자리·글자만 바꾼다)
+      const bubble = cheerRef.current;
+      const stageEl = stageRef.current;
+      if (bubble && stageEl) {
+        const cb = rendererRef.current?.cheerBubble() ?? null;
+        if (!cb) {
+          if (!bubble.hidden) bubble.hidden = true;
+        } else {
+          if (bubble.hidden) bubble.hidden = false;
+          const textEl = bubble.firstElementChild as HTMLElement | null;
+          if (textEl && textEl.textContent !== cb.line) {
+            textEl.textContent = cb.line;
+            bubble.classList.remove('is-pop');
+            void bubble.offsetWidth; // 새 말풍선마다 톡 튀어나오게
+            bubble.classList.add('is-pop');
+          }
+          const sw = stageEl.clientWidth;
+          const bw = bubble.offsetWidth;
+          const cx = cb.x * sw;
+          const left = Math.max(4, Math.min(sw - bw - 4, cx - bw / 2));
+          bubble.style.transform = `translate(${Math.round(left)}px, ${Math.round(cb.y * stageEl.clientHeight)}px) translateY(-100%)`;
+          bubble.style.setProperty('--tail', `${Math.round(Math.max(12, Math.min(bw - 12, cx - left)))}px`);
+        }
+      }
       if (cursorRef.current) cursorRef.current.style.left = `${sim.timing.cursor * 100}%`;
       if (zoneRef.current) {
         const tm = sim.timing;
@@ -634,10 +665,8 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
   const nowHeight = phase === 'step2' ? hud.height : ended ? hud.endHeight : 0;
   const runBest = phase === 'step2' ? hud.maxHeight : ended ? outcome?.height ?? 0 : 0;
   const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
-  const room = roomRef.current;
-  const ranking = rankingRef.current;
   const buttonLabel =
-    phase === 'step1' ? '지금!' : phase === 'step2' ? '꾹 누르기' : phase === 'countdown' ? '준비' : phase === 'launch' ? '슝!' : '·';
+    phase === 'step1' ? '지금!' : phase === 'step2' ? '꾹 누르기' : phase === 'countdown' ? '준비' : phase === 'launch' ? '슝!' : '';
   const buttonSub = phase === 'step2' ? '누르면 ↑ · 떼면 ↓' : '';
   const showHint = phase === 'step2' && hud.phaseTime < 3.2;
   // 화면 위 글자 자리: 게이지 왼쪽 위(연속 시간)·화면 아래쪽(판정). 렌더러가 아는 게이지 위치에서 정한다.
@@ -652,22 +681,6 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
   return (
     <div className="kite-root" onContextMenu={(e) => e.preventDefault()}>
       <header className="kite-hud">
-        {/* 날고 있지 않을 땐(시작 화면) 이 자리가 '마을로' 버튼, 날 때는 일시정지 */}
-        {phase === 'idle' ? (
-          <button type="button" className="v-btn v-btn--icon v-btn--home" aria-label="마을로 돌아가기" title="마을로 돌아가기" onClick={backToVillage}>
-            ⌂
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="v-btn v-btn--icon"
-            aria-label={paused ? '계속하기' : '일시정지'}
-            onClick={() => (paused ? resume() : pause())}
-            disabled={!canPause}
-          >
-            {paused ? '▶' : 'Ⅱ'}
-          </button>
-        )}
         <h1 className="kite-title">연날리기</h1>
         <dl className="kite-scores">
           {phase === 'step2' && (
@@ -685,10 +698,22 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
             <dd>{formatMeters(runBest)}</dd>
           </div>
         </dl>
+        {/* 오른쪽 위 톱니바퀴: 설정(소리·진동·계속하기·마을로 돌아가기). 날고 있을 땐 게임을 멈춘다 */}
+        <GearButton
+          disabled={playing && !canPause && !paused}
+          onClick={() => {
+            if (paused) return;
+            if (playing) pause();
+            else setSettingsOpen(true);
+          }}
+        />
       </header>
 
       <div className="kite-stage" ref={stageRef}>
         <canvas ref={canvasRef} className="kite-canvas" aria-label="눈 내리는 한옥마을에서 연을 날리는 장면" />
+        <div className="cheer-bubble" ref={cheerRef} hidden aria-live="polite">
+          <span />
+        </div>
 
         {phase === 'step1' && (
           <div className="v-panel step1-panel">
@@ -762,27 +787,17 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
 
         {phase === 'idle' && (
           <div className="overlay">
-            <div className="v-card">
+            <div className="v-card start-card">
               <p className="card-eyebrow">눈꽃마을</p>
               <h2 className="card-title">연날리기</h2>
               <p className="card-text">3분 안에 달까지 날려 보자!</p>
-              <button type="button" className="v-btn tut-open" onClick={() => setTutorialOpen(true)}>
-                게임 방법
-              </button>
-              <KitePicker kites={kites} selected={kite} onPick={pickKite} />
-              {hud.othersFlying > 0 && <p className="card-stats">지금 {hud.othersFlying}명 비행 중!</p>}
-              {stats.playCount > 0 && (
-                <p className="card-stats">
-                  내 최고 {formatMeters(best)} · {titleFor(stats.bestHeight).name}
-                </p>
-              )}
-              <SettingsToggles settings={settings} onChange={changeSettings} />
-              <div className="card-actions card-actions--row">
-                <button type="button" className="v-btn" onClick={() => setRankingOpen(true)}>
-                  랭킹
+              <KiteSelectButton kite={kite} onOpen={openPicker} />
+              <div className="card-actions card-actions--row start-actions">
+                <button type="button" className="v-btn" onClick={() => setTutorialOpen(true)}>
+                  게임 방법
                 </button>
                 <button type="button" className="v-btn v-btn--main" onClick={start}>
-                  시작
+                  게임 시작
                 </button>
               </div>
             </div>
@@ -813,7 +828,7 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
         )}
 
         {phase === 'result' && outcome && (
-          <ResultCard outcome={outcome} best={best} onRetry={start} onHome={goHome} onVillage={backToVillage} onRanking={() => setRankingOpen(true)} />
+          <ResultCard outcome={outcome} best={best} rank={rankInfo} onRetry={start} onHome={goHome} onVillage={backToVillage} />
         )}
 
         {tutorialOpen && (
@@ -826,15 +841,7 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
           />
         )}
 
-        {rankingOpen && (
-          <RankingPanel
-            globalRows={ranking?.rows ?? []}
-            globalStatus={ranking?.status ?? 'off'}
-            villageRows={room?.villageRanking() ?? []}
-            myBest={best}
-            onClose={() => setRankingOpen(false)}
-          />
-        )}
+        {pickerOpen && <KitePicker options={kiteOpts} selected={kite} onPick={pickKite} onClose={() => setPickerOpen(false)} />}
 
         {import.meta.env.DEV && (
           <DevAltitude
@@ -849,24 +856,17 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
           />
         )}
 
-        {paused && (
-          <div className="overlay">
-            <div className="v-card">
-              <h2 className="card-title">일시정지</h2>
-              <SettingsToggles settings={settings} onChange={changeSettings} />
-              <div className="card-actions">
-                <button type="button" className="v-btn v-btn--main" onClick={resume}>
-                  계속
-                </button>
-                <button type="button" className="v-btn" onClick={goHome}>
-                  처음으로
-                </button>
-                <button type="button" className="v-btn" onClick={backToVillage}>
-                  마을로
-                </button>
-              </div>
-            </div>
-          </div>
+        {(paused || settingsOpen) && (
+          <SettingsPanel
+            settings={settings}
+            onChange={changeSettings}
+            onResume={() => (paused ? resume() : setSettingsOpen(false))}
+            onHome={paused ? goHome : undefined}
+            onVillage={() => {
+              setSettingsOpen(false);
+              backToVillage();
+            }}
+          />
         )}
       </div>
 
@@ -882,6 +882,8 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
             onPointerCancel={onPointerEnd}
             onLostPointerCapture={onPointerEnd}
           >
+            {/* 얼레는 누를 때마다 새로 그리지 않는다 (감긴 실 양을 이어 가게) */}
+            <ReelFace state={reelRef} />
             <span className="tap-face" key={tapPulse}>
               {phase === 'step1' ? (
                 <span className="tap-label tap-label--step1">
@@ -889,7 +891,7 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
                   <span className="tap-wait">기다려!</span>
                 </span>
               ) : (
-                <span className="tap-label">{buttonLabel}</span>
+                buttonLabel && <span className="tap-label">{buttonLabel}</span>
               )}
               {buttonSub && <span className="tap-sub">{buttonSub}</span>}
             </span>

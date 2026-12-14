@@ -299,6 +299,7 @@ export class Renderer {
   private W = LOGICAL_WIDTH;
   private H = 560;
   private layers: Partial<Record<LayerName, HTMLCanvasElement>> = {};
+  private cheer: { x: number; y: number; line: string } | null = null;
   private art: VillageImages;
   private zone: KiteZoneArt;
   private animal: AnimalFrames;
@@ -1046,9 +1047,10 @@ export class Renderer {
   /** 시작할 때 연날리기 마당 가게 애들(소·강아지·양)이 돌아가며 응원한다. 마을과 함께 아래로 지나간다. */
   private drawCheers(sim: Sim, L: ReturnType<typeof sceneLayout>, frontOff: number) {
     // 카운트다운 숫자와 겹치지 않게, 연을 띄우기 시작할 때부터 응원한다
+    this.cheer = null;
     const cheering = sim.phase === 'step1' || sim.phase === 'launch' || sim.phase === 'drop' || sim.phase === 'fail' || sim.phase === 'step2';
     if (!cheering) return;
-    const { ctx, W } = this;
+    const { W } = this;
     const c = cheerAt(sim.clock);
     if (c.t > 0.86) return;
     const shop = SHOP_CHEERS[c.shop];
@@ -1056,33 +1058,14 @@ export class Renderer {
     const tip = L.groundTop + 34 + frontOff;
     if (tip < -4 || tip > this.H + 20) return;
     // 톡 튀어나오는 느낌: 처음 0.1초 동안 위로 살짝
-    const pop = Math.round((1 - clamp01((c.t * CHEER_TURN) / 0.12)) * 3);
-    ctx.font = '11px Jua, sans-serif';
-    const tw = Math.ceil(ctx.measureText(c.line).width);
-    const bw = tw + 10;
-    const bh = 16;
-    const bx = Math.round(clampN(sx - bw / 2, 2, W - bw - 2));
-    const by = tip - bh - 4 + pop;
-    ctx.fillStyle = '#3b2d6b';
-    ctx.fillRect(bx - 1, by, bw + 2, bh);
-    ctx.fillRect(bx, by - 1, bw, bh + 2);
-    ctx.fillStyle = '#fff8ec';
-    ctx.fillRect(bx, by, bw, bh);
-    // 말꼬리
-    const tx = Math.round(clampN(sx, bx + 4, bx + bw - 5));
-    ctx.fillStyle = '#3b2d6b';
-    ctx.fillRect(tx - 3, by + bh, 7, 1);
-    ctx.fillRect(tx - 2, by + bh + 1, 5, 1);
-    ctx.fillRect(tx - 1, by + bh + 2, 3, 1);
-    ctx.fillRect(tx, by + bh + 3, 1, 1);
-    ctx.fillStyle = '#fff8ec';
-    ctx.fillRect(tx - 2, by + bh, 5, 1);
-    ctx.fillRect(tx - 1, by + bh + 1, 3, 1);
-    ctx.fillRect(tx, by + bh + 2, 1, 1);
-    ctx.fillStyle = '#3b2d6b';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(c.line, bx + 5, by + Math.round(bh / 2) + 1);
+    const pop = (1 - clamp01((c.t * CHEER_TURN) / 0.12)) * 3;
+    // 글자가 또렷하게 보이도록 말풍선은 캔버스가 아니라 화면 위 글자(HTML)로 그린다 → 자리만 알려 준다
+    this.cheer = { x: sx / W, y: (tip + pop) / this.H, line: c.line };
+  }
+
+  /** 가게 응원 말풍선 자리 (화면 비율, 말꼬리 끝) — 없으면 null */
+  cheerBubble(): { x: number; y: number; line: string } | null {
+    return this.cheer;
   }
 
   private drawKite(x: number, y: number, rot: number, scale: number) {
