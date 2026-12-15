@@ -11,7 +11,7 @@
 
 import { Camera, PARALLAX, SCREENS_PER_100M } from './camera';
 import { clearScene, KITE_ANCHOR_DY, MOON, MOON_APPEAR, moonAt, type ClearFrame } from './clearScene';
-import { CLEAR_SCENE, SPACE, STEP1 } from './constants';
+import { CLEAR_SCENE, COMBO, SPACE, STEP1 } from './constants';
 import { eventIcon, type EventIconKey } from './eventIcons';
 import { drawMoonDisc, drawRabbitPaw, drawRabbitScene, MOON_ART, MOON_PAD, moonCanvasSize, moonImages, rabbitPoseAt } from './moonScene';
 import { composeKiteZone, drawKiteFlyers, loadKiteZone, TOP_PAD, ZONE_H, ZONE_STAIRS_X, ZONE_STAND_Y, ZONE_W, ZONE_WALL_Y, type KiteZoneArt } from './kiteZone';
@@ -1324,7 +1324,8 @@ export class Renderer {
     const zt = wind === 'gust' ? tremble(0) : { dx: 0, dy: 0 };
     const zTop = toY(zc + z.size / 2) + zt.dy;
     const zBot = toY(zc - z.size / 2) + zt.dy;
-    const hot = sim.overlap > 0;
+    // 40% 이상 겹쳐야 '맞음' 색 (그 아래로는 높이·균형 모두 내려간다)
+    const hot = sim.overlap >= COMBO.MIN_OVERLAP;
     ctx.fillStyle = P.zoneEdge;
     ctx.fillRect(x + zt.dx, zTop - 1, w, zBot - zTop + 2);
     ctx.fillStyle = hot ? P.zoneHot : P.zone;

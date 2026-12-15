@@ -164,10 +164,19 @@ export function computeOverlap(bar: Bar, zone: { center: number; size: number })
   return clamp(overlap / Math.min(bar.size, zone.size), 0, 1);
 }
 
-/** 겹침 정도에 따른 초당 균형 변화량 */
+/**
+ * 겹침 정도에 따른 초당 균형 변화량.
+ * 내 막대가 40%(COMBO.MIN_OVERLAP) 이상 겹쳐야 균형이 회복된다. 그보다 적게 걸치면 높이와 함께 균형도 줄어든다
+ * (조금 걸칠수록 덜, 하나도 안 겹치면 가장 빨리).
+ */
 export function balanceRate(overlap: number, drainBonus: number): number {
-  if (overlap <= 0) return -(STEP2.BALANCE_DRAIN + drainBonus);
+  const fullDrain = STEP2.BALANCE_DRAIN + drainBonus;
+  if (overlap <= 0) return -fullDrain;
   const partialDrain = STEP2.BALANCE_PARTIAL_DRAIN + drainBonus * PARTIAL_DRAIN_BONUS_RATIO;
+  if (overlap < COMBO.MIN_OVERLAP) {
+    const t = overlap / COMBO.MIN_OVERLAP;
+    return -(fullDrain + (partialDrain - fullDrain) * t);
+  }
   return STEP2.BALANCE_GAIN * overlap - partialDrain * (1 - overlap);
 }
 

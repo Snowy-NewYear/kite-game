@@ -150,8 +150,13 @@ describe('STEP 2 균형 판정', () => {
   it('겹치면 균형이 오르고, 벗어나면 줄어든다', () => {
     expect(balanceRate(1, 0)).toBeGreaterThan(0);
     expect(balanceRate(0.5, 0)).toBeGreaterThan(0);
+    expect(balanceRate(0.4, 0)).toBeGreaterThan(0);
+    // 40% 미만으로 걸치면 균형도 줄어든다 (조금 걸칠수록 덜)
+    expect(balanceRate(0.39, 0)).toBeLessThan(0);
+    expect(balanceRate(0.2, 0)).toBeLessThan(0);
     expect(balanceRate(0.05, 0)).toBeLessThan(0);
     expect(balanceRate(0, 0)).toBeLessThan(balanceRate(0.05, 0));
+    expect(balanceRate(0.05, 0)).toBeLessThan(balanceRate(0.3, 0));
     expect(balanceRate(0, 0.1)).toBeLessThan(balanceRate(0, 0));
   });
 
