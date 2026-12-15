@@ -1827,3 +1827,6 @@
 /* 이름표는 얼레(손잡이 뺀 몸통) 가운데 아래에 */
 .tap-face .tap-label,
 .tap-face .tap-sub { left: 40%; }
+
+/* 맨 위 기록(남은 시간·현재 높이·최고 높이) 숫자는 굵게 */
+.kite-scores dd { font-weight: 700; }
