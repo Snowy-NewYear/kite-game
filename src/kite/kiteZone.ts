@@ -48,6 +48,20 @@ const VENDORS: ReadonlyArray<readonly [string, number, number]> = [
 ];
 const COUNTER_Y = 82;
 
+/**
+ * 마을 연날리기 마당에서 연을 날리는 호랑이·용·토끼 (zones.js VEN의 앞 3명 + KT 연 3개).
+ * 마을에서는 x 122·160·198 이지만, 게임에서는 내 캐릭터와 내 연이 그 자리에 있으므로
+ * 호랑이는 내 왼쪽, 용은 계단 위, 토끼는 오른쪽 깃발 너머로 비켜 세운다.
+ * [그림, 발 x, 발 y, 연 그림, 연 기준 x, 연 기준 y, 위상]
+ */
+export const FLYERS: ReadonlyArray<readonly [string, number, number, string, number, number, number]> = [
+  ['v_tiger', 72, 170, 'o_kA', 60, 2, 0],
+  ['v_dragon', 224, 172, 'o_kB', 250, -22, 2.1],
+  ['v_rabbit', 312, 170, 'o_kC', 300, 6, 4.0],
+];
+const FLYER_ART = ['v_tiger', 'v_dragon', 'v_rabbit', 'o_kA', 'o_kB', 'o_kC', 'o_reel'];
+const TAIL = ['#ec4a52', '#4878e0', '#ffe28c', '#96d6b0', '#ec96b8'];
+
 function load(src: string): HTMLImageElement {
   const img = new Image();
   img.decoding = 'async';
@@ -59,6 +73,7 @@ export interface KiteZoneArt {
   ground: HTMLImageElement;
   objects: Record<string, HTMLImageElement>;
   vendors: Record<string, HTMLImageElement>;
+  flyers: Record<string, HTMLImageElement>;
 }
 
 export function loadKiteZone(onLoad: () => void): KiteZoneArt {
@@ -66,8 +81,9 @@ export function loadKiteZone(onLoad: () => void): KiteZoneArt {
     ground: load(url('ground.png')),
     objects: Object.fromEntries(OBJ.map(([n]) => [n, load(url(`o_${n}.png`))])),
     vendors: Object.fromEntries(VENDORS.map(([n]) => [n, load(url(`${n}.png`))])),
+    flyers: Object.fromEntries(FLYER_ART.map((n) => [n, load(url(`${n}.png`))])),
   };
-  const all = [art.ground, ...Object.values(art.objects), ...Object.values(art.vendors)];
+  const all = [art.ground, ...Object.values(art.objects), ...Object.values(art.vendors), ...Object.values(art.flyers)];
   let left = all.length;
   const done = () => {
     left -= 1;
@@ -144,4 +160,52 @@ export function composeKiteZone(art: KiteZoneArt): HTMLCanvasElement {
   }
   items.sort((a, b) => a.sy - b.sy).forEach((it) => it.draw());
   return c;
+}
+
+/**
+ * 연 날리는 호랑이·용·토끼를 매 프레임 그린다 (마을 zones.js와 같은 움직임: 몸 까딱, 연 살랑, 줄은 처진 곡선, 꼬리 리본).
+ * (ox, oy) = 마당 좌표 (0, 0)이 놓일 화면 위치, t = 시각(ms)
+ */
+export function drawKiteFlyers(g: CanvasRenderingContext2D, art: KiteZoneArt, ox: number, oy: number, t: number) {
+  const dot = (x: number, y: number) => g.fillRect(Math.round(x), Math.round(y), 1, 1);
+  const reel = art.flyers.o_reel;
+  // 사람 먼저 (연과 줄이 그 위로)
+  const hands: Array<{ x: number; y: number }> = [];
+  for (const [n, fx, fy] of FLYERS) {
+    const img = art.flyers[n];
+    const b = Math.sin(t / 430 + fx) > 0.4 ? -1 : 0;
+    const x = ox + fx;
+    const y = oy + fy;
+    g.fillStyle = 'rgba(120,100,150,.3)';
+    g.fillRect(x - 8, y - 1, 16, 2);
+    if (ok(img)) g.drawImage(img, x - 16, y - 38 + b);
+    if (ok(reel)) g.drawImage(reel, x + 4, y - 15 + b);
+    hands.push({ x: x + 8, y: y - 13 + b });
+  }
+  FLYERS.forEach(([, , , kn, bx, by, ph], n) => {
+    const img = art.flyers[kn];
+    const h = hands[n];
+    const kx = ox + bx + Math.sin(t / 900 + ph) * 9;
+    const ky = oy + by + Math.sin(t / 650 + ph * 2) * 4;
+    const ax = kx + 13;
+    const ay = ky + 16;
+    const mx = (h.x + ax) / 2 + Math.sin(t / 1100 + ph) * 3;
+    const my = (h.y + ay) / 2 + 14;
+    g.globalAlpha = 0.85;
+    g.fillStyle = '#7a6070';
+    const steps = Math.max(40, Math.hypot(ax - h.x, ay - h.y) / 1.2);
+    for (let u = 0; u <= 1; u += 1 / steps) {
+      dot((1 - u) * (1 - u) * h.x + 2 * u * (1 - u) * mx + u * u * ax, (1 - u) * (1 - u) * h.y + 2 * u * (1 - u) * my + u * u * ay);
+    }
+    g.globalAlpha = 1;
+    for (let j = 0; j < 7; j++) {
+      const tx = Math.round(kx + 13 + Math.sin(t / 260 - j * 0.7 + ph) * (2 + j * 0.7));
+      const ty = Math.round(ky + 31 + j * 4);
+      g.fillStyle = '#733d2f';
+      g.fillRect(tx - 1, ty, 3, 3);
+      g.fillStyle = TAIL[(j + n) % 5];
+      g.fillRect(tx, ty, 2, 2);
+    }
+    if (ok(img)) g.drawImage(img, Math.round(kx), Math.round(ky));
+  });
 }

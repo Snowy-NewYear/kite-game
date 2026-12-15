@@ -14,7 +14,7 @@ import { clearScene, KITE_ANCHOR_DY, MOON, MOON_APPEAR, moonAt, type ClearFrame 
 import { CLEAR_SCENE, SPACE, STEP1 } from './constants';
 import { eventIcon, type EventIconKey } from './eventIcons';
 import { drawMoonDisc, drawRabbitPaw, drawRabbitScene, MOON_ART, MOON_PAD, moonCanvasSize, moonImages, rabbitPoseAt } from './moonScene';
-import { composeKiteZone, loadKiteZone, TOP_PAD, ZONE_H, ZONE_STAIRS_X, ZONE_STAND_Y, ZONE_W, ZONE_WALL_Y, type KiteZoneArt } from './kiteZone';
+import { composeKiteZone, drawKiteFlyers, loadKiteZone, TOP_PAD, ZONE_H, ZONE_STAIRS_X, ZONE_STAND_Y, ZONE_W, ZONE_WALL_Y, type KiteZoneArt } from './kiteZone';
 import { highSky, spaceRamp, zoneCenterNow } from './logic';
 import {
   buildLanterns,
@@ -520,6 +520,9 @@ export class Renderer {
     const frontOff = offset(PARALLAX.front);
     this.drawLayer('ridge', frontOff);
     this.drawLayer('front', frontOff);
+    // 마을처럼 옆에서 연을 날리는 호랑이·용·토끼
+    const zoneTop = L.groundTop + frontOff;
+    if (zoneTop - 60 < H && this.zone) drawKiteFlyers(this.ctx, this.zone, -L.zoneX, zoneTop, sim.clock * 1000);
 
     // 내 캐릭터 (마을 동물) + 얼레
     const charTop = L.feetY - 32 + frontOff;
