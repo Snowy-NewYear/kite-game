@@ -1,6 +1,5 @@
 /* 연날리기 — 눈꽃마을(Snowy-NewYear/snow-village) UI와 같은 톤:
-   Jua 글꼴, 진한 남보라 글씨, 크림색 카드, 황토 테두리, 둥근 모서리 */
-@import url('https://fonts.googleapis.com/css2?family=Jua&display=swap');
+   글꼴(타이틀 배민 을지로체 · 본문 프리텐다드 · 손글씨 학교안심 꼬꼬마), 진한 남보라 글씨, 크림색 카드, 황토 테두리, 둥근 모서리 */
 
 .kite-root {
   /* 눈꽃마을 팔레트 */
@@ -21,7 +20,7 @@
   --green: #9fd0a3;
   --sky: #8e80c6;
   --snow: #f6eff7;
-  --v-font: 'Jua', 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  --v-font: var(--font-body);
 
   position: relative;
   display: flex;
@@ -1797,3 +1796,33 @@
 .result-card .result-list .result-big { font-size: 26px; }
 .result-card .next-title { margin: 0; }
 .result-card .rank-line { padding: 4px 10px; }
+
+/* ───── 글꼴: 마을 게임들과 같게 ─────
+   타이틀(제목·간판·큰 버튼) 배민 을지로체 / 본문 프리텐다드 / 말풍선 학교안심 꼬꼬마 */
+.kite-title,
+.card-title,
+.card-eyebrow,
+.tut-title,
+.banner,
+.clear-message,
+.center-pop__num,
+.hint-panel b,
+.step1-panel .tag,
+.event-card__name,
+.judge-pop,
+.event-chip__name,
+.v-btn,
+.kp-card .card-title,
+.rank-line b,
+.result-list .result-big,
+.title-badge b,
+.tap-label {
+  font-family: var(--font-title);
+}
+.cheer-bubble { font-family: var(--font-hand); font-size: 14px; }
+
+/* 가로로 든 얼레(40×32): 버튼도 가로로 넓게 */
+.tap-wrap { width: calc(var(--tap-size) * 1.25); }
+/* 이름표는 얼레(손잡이 뺀 몸통) 가운데 아래에 */
+.tap-face .tap-label,
+.tap-face .tap-sub { left: 40%; }

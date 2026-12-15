@@ -1,0 +1,13 @@
+/* 글씨체 세 가지 (눈꽃마을 맵의 assets/fonts와 같은 파일)
+   Title 배민 을지로체: 제목·간판·큰 버튼 / Body 프리텐다드: 본문·이름·숫자 / Hand 학교안심 꼬꼬마: 말·쪽지
+   굵기 범위를 넓게 적어서, 브라우저가 글씨를 억지로 굵게 만들어 뭉개지 않게 한다 */
+@font-face { font-family: 'Title'; font-weight: 100 900; font-display: swap; src: url('./BMEuljiro.woff2') format('woff2'); }
+@font-face { font-family: 'Hand'; font-weight: 100 900; font-display: swap; src: url('./HakgyoansimKkokkomaR.woff2') format('woff2'); }
+@font-face { font-family: 'Body'; font-weight: 100 500; font-display: swap; src: url('./Pretendard-Medium.subset.woff2') format('woff2'); }
+@font-face { font-family: 'Body'; font-weight: 600 900; font-display: swap; src: url('./Pretendard-Bold.subset.woff2') format('woff2'); }
+
+:root {
+  --font-title: 'Title', 'Body', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
+  --font-body: 'Body', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
+  --font-hand: 'Hand', 'Body', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
+}

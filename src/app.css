@@ -20,7 +20,7 @@ body {
   height: 100%;
   padding: 16px;
   box-sizing: border-box;
-  font-family: 'Galmuri11', system-ui, sans-serif;
+  font-family: var(--font-body);
 }
 .app-menu__card {
   width: min(100%, 320px);
@@ -67,7 +67,7 @@ body {
   background: #3b3149;
   color: #f6f1e7;
   border: 2px solid #f6f1e7;
-  font-family: 'Galmuri11', system-ui, sans-serif;
+  font-family: var(--font-body);
   font-size: 13px;
   white-space: nowrap;
   z-index: 10;

@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { KiteGame } from './kite';
 import { kiteBgm } from './kite/bgm';
 import { askMusic, exitToVillage } from './village';
+import './kite/fonts/fonts.css';
 import './app.css';
 
 // 연날리기 음악이 나오기 시작하면 마을 음악은 쉬게 한다 (두 곡이 겹치지 않게)
