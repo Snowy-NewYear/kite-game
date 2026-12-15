@@ -538,11 +538,6 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
         const tm = sim.timing;
         zoneRef.current.classList.toggle('is-hot', Math.abs(tm.cursor - tm.zoneCenter) <= tm.zoneWidth / 2);
       }
-      // STEP 1 큰 버튼: 막대가 초록 칸 안이면 '지금!', 밖이면 '기다려!'
-      if (tapBtnRef.current) {
-        const tm = sim.timing;
-        tapBtnRef.current.classList.toggle('is-now', sim.phase === 'step1' && Math.abs(tm.cursor - tm.zoneCenter) <= tm.zoneWidth / 2);
-      }
 
       if (sim.phase !== prevPhase) setPhase(sim.phase);
       if (now - lastHud >= HUD_INTERVAL_MS || sim.phase !== prevPhase) {
@@ -666,8 +661,7 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
   const runBest = phase === 'step2' ? hud.maxHeight : ended ? outcome?.height ?? 0 : 0;
   const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
   const buttonLabel =
-    phase === 'step1' ? '지금!' : phase === 'step2' ? '꾹 누르기' : phase === 'countdown' ? '준비' : phase === 'launch' ? '슝!' : '';
-  const buttonSub = phase === 'step2' ? '누르면 ↑ · 떼면 ↓' : '';
+    phase === 'step1' ? '' : phase === 'step2' ? '꾹 누르기' : phase === 'countdown' ? '준비' : phase === 'launch' ? '슝!' : '';
   const showHint = phase === 'step2' && hud.phaseTime < 3.2;
   // 화면 위 글자 자리: 게이지 왼쪽 위(연속 시간)·화면 아래쪽(판정). 렌더러가 아는 게이지 위치에서 정한다.
   const layout = rendererRef.current?.uiLayout() ?? null;
@@ -885,15 +879,7 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
             {/* 얼레는 누를 때마다 새로 그리지 않는다 (감긴 실 양을 이어 가게) */}
             <ReelFace state={reelRef} />
             <span className="tap-face" key={tapPulse}>
-              {phase === 'step1' ? (
-                <span className="tap-label tap-label--step1">
-                  <span className="tap-now">지금!</span>
-                  <span className="tap-wait">기다려!</span>
-                </span>
-              ) : (
-                buttonLabel && <span className="tap-label">{buttonLabel}</span>
-              )}
-              {buttonSub && <span className="tap-sub">{buttonSub}</span>}
+              {buttonLabel && <span className="tap-label">{buttonLabel}</span>}
             </span>
           </button>
         </div>
