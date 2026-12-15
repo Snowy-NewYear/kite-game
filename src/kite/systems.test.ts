@@ -438,6 +438,26 @@ describe('통합', () => {
   });
 });
 
+describe('고요한 하늘 (700m~)', () => {
+  it('고요한 하늘 알림이 뜬 뒤에는 불던 바람이 멎고, 새 바람 이벤트가 생기지 않는다', () => {
+    const rng = seeded(11);
+    const sim = toFlight(rng);
+    sim.altitude = 760;
+    sim.maxAltitude = 760;
+    Object.assign(sim.windEvent, { stage: 'active', kind: 'strong', total: 10, timer: 5, nextIn: 0 });
+    const seen: SimEvent[] = [];
+    for (let t = 0; t < 60 && sim.phase === 'step2'; t += DT) {
+      // 높이는 고요한 하늘 구간(700~880m)에 붙잡아 둔다
+      sim.altitude = 760;
+      seen.push(...stepSim(sim, DT, follower(sim), rng));
+      if (sim.phase === 'step2') expect(sim.windEvent.stage).toBe('calm');
+    }
+    expect(seen).toContain('calmSky');
+    expect(seen).not.toContain('windWarning');
+    expect(seen).not.toContain('windStart');
+  });
+});
+
 describe('함께 날리기', () => {
   it('날고 있을 때만 내 연 상태를 보낸다', () => {
     const k = { x: 0.42, y: 0.3, rot: 0.1 };

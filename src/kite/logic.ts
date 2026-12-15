@@ -472,7 +472,7 @@ function stepFlight(sim: Sim, dt: number, input: FrameInput, rng: Rng, events: S
   // 난이도 = 비행 시간에 따른 기본 난이도 + 높이 올라갈수록 조금씩 더 어려워짐
   const diff = withAltitude(difficultyAt(sim.flightTime), sim.altitude);
 
-  // 높은 하늘: 바람이 잦아들고(700m~), 880m부터 우주 (바람 이벤트는 모두 끝나고 다시는 일지 않는다)
+  // 높은 하늘: 700m부터 바람 이벤트가 끝나고 다시는 일지 않으며(고요한 하늘), 880m부터 우주
   const high = highSky(sim.altitude);
   if (sim.skyStage < 1 && sim.altitude >= HIGH_SKY.CALM_FROM) {
     sim.skyStage = 1;
@@ -486,12 +486,13 @@ function stepFlight(sim: Sim, dt: number, input: FrameInput, rng: Rng, events: S
     sim.skyStage = 3;
     events.push('space');
   }
-  const inSpace = sim.skyStage >= 3;
+  // '고요한 하늘 · 바람이 잦아들어요!'가 뜬 뒤(700m~)에는 바람 이벤트가 새로 생기지 않는다
+  const windless = sim.skyStage >= 1;
 
   // 바람 이벤트 → 막대(강풍·역풍·순풍) 또는 초록 구간(돌풍)에 주는 힘
-  events.push(...updateWind(sim.windEvent, sim.flightTime, dt, rng, inSpace ? 1 : high.calm));
-  if (inSpace && (sim.windEvent.stage !== 'calm' || sim.windEvent.kind !== 'normal')) {
-    // 우주에 들어서면 불던 바람도 멎는다 (효과·타이머 모두 처음 상태로)
+  events.push(...updateWind(sim.windEvent, sim.flightTime, dt, rng, windless ? 1 : high.calm));
+  if (windless && (sim.windEvent.stage !== 'calm' || sim.windEvent.kind !== 'normal')) {
+    // 고요한 하늘에 들어서면 불던 바람(경고 중인 것 포함)도 바로 멎는다 (효과·타이머 모두 처음 상태로)
     sim.windEvent = { ...createWindState(), count: sim.windEvent.count, nextIn: WIND.GAP_MAX };
     events.push('windEnd');
   }
