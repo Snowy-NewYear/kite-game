@@ -3,7 +3,7 @@
 //  · 방패연·태극연·반달연·가오리연: 마을 '연 가게'에서 산 연만 (안 샀으면 회색 자물쇠)
 //  · 내가 만든 연: 마을 '연 디자인 공방'에서 만든 내 연 (공방의 다른 연은 예시 작품이라 날릴 수 없다)
 
-import { buildKiteSprite, buildSprite, PALETTE } from './sprites';
+import { buildSprite, PALETTE } from './sprites';
 import { buildDesignedKite, ownsVillageItem, readPlayerKite } from './village';
 
 export type KiteChoiceId = string;
@@ -37,43 +37,65 @@ const BASE: Record<string, string> = {
   g: '#6f9a6a',
   p: '#d98fa6',
   o: '#e39a4f',
+  n: '#2a3a6a',
+  s: '#fff6d8',
+  q: '#f08aa8',
 };
 
 // 태극 방패연: 방구멍 둘레에 빨강·파랑 태극
 const TAEGEUK = [
   'kkkkkkkkkkkkk',
   'kwwwwwwwwwwwk',
-  'kkwwwwwwwwwkk',
-  'kwkwrrrrrwkwk',
+  'kwnwwwwwwwnwk',
+  'kwwwrrrrrwwwk',
   'kwwrrrrrrrwwk',
   'kwrrrrrrrbbwk',
   'kwrrr...bbbwk',
-  'kkrrb...bbbkk',
+  'kwrrb...bbbwk',
   'kwrbb...bbbwk',
   'kwrbbbbbbbbwk',
   'kwwbbbbbbbwwk',
-  'kbkwbbbbbwkyk',
-  'kbbwwwkwwwyyk',
-  'kbbbwwkwwyyyk',
+  'kwwwbbbbbwwwk',
+  'kwnwwwwwwwnwk',
+  'kwwwwwwwwwwwk',
   'kkkkkkkkkkkkk',
 ];
 
 // 반달연: 꼭지에 노란 반달, 치마는 초록·분홍
 const BANDAL = [
   'kkkkkkkkkkkkk',
-  'kwwyyyyyyywwk',
-  'kkwwyyyyywwkk',
-  'kwkwwyyywwkwk',
-  'kwwkwwkwwkwwk',
-  'kwwwkwkwkwwwk',
+  'kssyyyyyyyssk',
+  'kssyyyyyyyssk',
+  'kwsswyyywsswk',
+  'kwwwwsssswwwk',
+  'kwwwwwwwwwwwk',
   'kwwww...wwwwk',
   'kkkkk...kkkkk',
   'kwwww...wwwwk',
+  'kwwkwwwwwkwwk',
+  'kgwwkwwwkwwqk',
+  'kggwwkwkwwqqk',
+  'kgggwwkwwqqqk',
+  'kggggwkwqqqqk',
+  'kkkkkkkkkkkkk',
+];
+
+// 방패연: 빨간 꼭지 + 파란 허리띠 + 노란 치마 (마을 연 가게 아이콘과 같은 도안)
+const BANGPAE = [
+  'kkkkkkkkkkkkk',
+  'kwwwwwkwwwwwk',
+  'kkwrrwkwrrwkk',
+  'kwkrrwkwrrkwk',
+  'kwwkwwkwwkwwk',
+  'kwwwkwkwkwwwk',
+  'kbbbb...bbbbk',
+  'kkkkk...kkkkk',
+  'kbbbb...bbbbk',
   'kwwwkwkwkwwwk',
   'kwwkwwkwwkwwk',
-  'kgkwwwkwwwkpk',
-  'kggwwwkwwwppk',
-  'kgggwwkwwpppk',
+  'kykwwwkwwwkyk',
+  'kyykwwkwwkyyk',
+  'kyyykwkwkyyyk',
   'kkkkkkkkkkkkk',
 ];
 
@@ -99,17 +121,17 @@ const PLAIN = [
 // 가오리연: 마름모 몸통에 긴 꼬리 하나
 const GAORI = [
   '......k......',
-  '.....kwk.....',
-  '....kwrwk....',
-  '...kwrrrwk...',
-  '..kwwrrrwwk..',
-  '.kwwwwrwwwwk.',
-  'kwwwwwkwwwwwk',
-  'kbwwwwkwwwwok',
-  '.kbwwwkwwwok.',
-  '..kbwwkwwok..',
-  '...kbwkwok...',
-  '....kbkok....',
+  '.....kqk.....',
+  '....kqqqk....',
+  '...kqqwqqk...',
+  '..kqqwwwqqk..',
+  '.kqqwwrwwqqk.',
+  'kbqqwrrrwqqok',
+  'kbbqwwrwwqook',
+  '.kbbqwwwqook.',
+  '..kbbqwqook..',
+  '...kbbqook...',
+  '....kbbok....',
   '.....kkk.....',
   '......k......',
   '......k......',
@@ -122,10 +144,10 @@ export const PRACTICE_ID = 'practice';
 
 /** 연 가게 연: shop = 마을 상점 물건 id (ui_extra.js CAT / '연가게') */
 export const SHOP_KITES: ReadonlyArray<{ id: string; shop: string; name: string; build: () => HTMLCanvasElement; tail: KiteTail }> = [
-  { id: 'bangpae', shop: 'kite', name: '방패연', build: buildKiteSprite, tail: CORNER_TAIL },
+  { id: 'bangpae', shop: 'kite', name: '방패연', build: () => buildSprite(BANGPAE, BASE), tail: CORNER_TAIL },
   { id: 'taegeuk', shop: 'taegeuk', name: '태극연', build: () => buildSprite(TAEGEUK, BASE), tail: CORNER_TAIL },
   { id: 'bandal', shop: 'bandal', name: '반달연', build: () => buildSprite(BANDAL, BASE), tail: { kind: 'corners', colors: ['#6f9a6a', '#d98fa6'] } },
-  { id: 'gaori', shop: 'gaori', name: '가오리연', build: () => buildSprite(GAORI, BASE), tail: { kind: 'center', colors: [PALETTE.blue, '#e39a4f'] } },
+  { id: 'gaori', shop: 'gaori', name: '가오리연', build: () => buildSprite(GAORI, BASE), tail: { kind: 'center', colors: ['#f08aa8', '#e39a4f'] } },
 ];
 
 /** 고르기 화면 목록: 연습용 연 → 연 가게 연 4가지 → 내가 만든 연 */

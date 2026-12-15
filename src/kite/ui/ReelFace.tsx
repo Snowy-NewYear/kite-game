@@ -15,9 +15,26 @@ export interface ReelState {
 
 // 마을 얼레 아이콘 색
 const OUT = '#462c24';
-const WOOD = '#be8250';
-const WOOD_HI = '#d9a170';
-const WOOD_LO = '#9c6638';
+// 마을 연 가게에서 산 얼레를 끼우면(sv_wear2.reel) 나무 판 색이 바뀐다
+const REEL_COLORS: Record<string, [string, string, string]> = {
+  spool: ['#be8250', '#d9a170', '#9c6638'],
+  reel_red: ['#d8402a', '#f07a5a', '#8a2a1a'],
+  reel_blue: ['#3a6ac8', '#6a9ae8', '#1e3a7a'],
+  reel_green: ['#4aa060', '#7acc88', '#1e5a30'],
+  reel_pink: ['#f08aa8', '#ffc0d0', '#a84a6a'],
+  reel_purple: ['#8a5ab8', '#b88ae0', '#4a2a6a'],
+  reel_gold: ['#e8b030', '#ffe070', '#8a6010'],
+};
+export function readReelColors(): [string, string, string] {
+  try {
+    const w = JSON.parse(window.localStorage.getItem('sv_wear2') ?? 'null') as { reel?: unknown } | null;
+    const id = w && typeof w.reel === 'string' ? w.reel : 'spool';
+    return REEL_COLORS[id] ?? REEL_COLORS.spool;
+  } catch {
+    return REEL_COLORS.spool;
+  }
+}
+let [WOOD, WOOD_HI, WOOD_LO] = REEL_COLORS.spool;
 const THREAD = '#f0ece0';
 const STRIPE = '#c8c4b8';
 const AXLE = '#8a5a3b';
@@ -100,6 +117,7 @@ export default function ReelFace({ state }: { state: { current: ReelState } }) {
     const c = ref.current;
     const g = c?.getContext('2d');
     if (!c || !g) return;
+    [WOOD, WOOD_HI, WOOD_LO] = readReelColors();
     let raf = 0;
     let last = performance.now();
     let roll = 0;
