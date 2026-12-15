@@ -1798,7 +1798,8 @@
 .result-card .rank-line { padding: 4px 10px; }
 
 /* ───── 글꼴: 마을 게임들과 같게 ─────
-   타이틀(제목·간판·큰 버튼) 배민 을지로체 / 본문 프리텐다드 / 말풍선 학교안심 꼬꼬마 */
+   타이틀(제목·간판·큰 버튼) 배민 을지로체 / 본문·캐릭터 대사 프리텐다드
+   (손글씨 학교안심 꼬꼬마는 따로 지정한 곳에만 쓴다 — 지금은 없음) */
 .kite-title,
 .card-title,
 .card-eyebrow,
@@ -1819,7 +1820,7 @@
 .tap-label {
   font-family: var(--font-title);
 }
-.cheer-bubble { font-family: var(--font-hand); font-size: 14px; }
+.cheer-bubble { font-family: var(--font-body); }
 
 /* 가로로 든 얼레(40×32): 버튼도 가로로 넓게 */
 .tap-wrap { width: calc(var(--tap-size) * 1.25); }
