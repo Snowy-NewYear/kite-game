@@ -1,7 +1,7 @@
 // 마을 랭킹 게시판 연동.
 // 연날리기는 마을(snowy-newyear.github.io/snow-village) 안의 iframe에서 같은 주소로 열린다.
 // 기록 저장·순위 계산은 마을의 window.SV_RANK가 맡는다 (마을의 Supabase 로그인을 그대로 쓴다):
-//   SV_RANK.submit('kite', { score: 높이(m), clear_ms: 1000m 도달 시간(ms) 또는 null })
+//   SV_RANK.submit('kite', { score: 1000, clear_ms: 1000m 도달 시간(ms) })  — 1000m에 도달한 판만 보낸다
 //     → { rank: 내 전체 순위, total: 기록이 있는 사람 수, saved: 서버에 저장됐는지, loggedIn }
 // 마을 밖에서 열었거나 마을이 아직 서버에 연결되지 않았으면 순위를 보여 주지 않는다.
 
@@ -40,8 +40,9 @@ const isRank = (v: unknown): v is RankInfo => {
   return !!r && Number.isInteger(r.rank) && (r.rank ?? 0) > 0 && Number.isInteger(r.total) && (r.total ?? 0) >= (r.rank ?? 1);
 };
 
-/** 한 판 기록을 마을 랭킹에 보내고 내 전체 순위를 받는다. 못 받으면 null */
+/** 1000m에 도달한 판의 기록을 마을 랭킹에 보내고 내 전체 순위를 받는다. 못 닿은 판은 기록하지 않는다(null) */
 export async function submitKiteRank(height: number, clearSec: number | null, win: Window = window): Promise<RankInfo | null> {
+  if (clearSec == null || !(clearSec > 0)) return null;
   const api = villageApi(win);
   if (!api) return null;
   try {
@@ -54,7 +55,7 @@ export async function submitKiteRank(height: number, clearSec: number | null, wi
   }
 }
 
-/** 연날리기 순위 규칙: 1000m 도달자가 먼저(빠른 순), 나머지는 높이 순. a가 b보다 앞이면 음수 */
+/** 연날리기 순위 규칙: 1000m 도달 기록만, 빠른 순 (높이 비교는 혹시 섞여 들어온 예전 줄을 뒤로 보내는 용도). a가 b보다 앞이면 음수 */
 export function compareKite(a: KiteRankRow, b: KiteRankRow): number {
   const ac = a.clear_ms != null && a.clear_ms > 0;
   const bc = b.clear_ms != null && b.clear_ms > 0;

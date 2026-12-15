@@ -325,7 +325,8 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
       });
       // 마을 랭킹 게시판에 기록을 보내고 전체 순위를 받는다 (마을 밖이면 순위 없음)
       const req = ++rankReqRef.current;
-      if (launched) {
+      if (launched && result.cleared) {
+        // 랭킹은 1000m에 도달한 판만 (못 닿은 판은 기록하지 않는다)
         setRankInfo('loading');
         void submitKiteRank(result.height, result.cleared ? sim.flightTime : null).then((r) => {
           if (rankReqRef.current === req) setRankInfo(r);

@@ -15,7 +15,6 @@ import rabbitRightUrl from './assets/village/moon/rabbit_idle_right.png';
 import rabbitLeftUrl from './assets/village/moon/rabbit_idle_left.png';
 import rabbitDownUrl from './assets/village/moon/rabbit_idle_down.png';
 import mortarUrl from './assets/village/moon/o_mortar_bowl.png';
-import malletUrl from './assets/village/moon/o_mallet_head.png';
 
 /** 회색 톤 단계 (어두움 → 밝음). 달 표면에 새겨진 듯한 따뜻한 회색 */
 export const GRAY_RAMP = ['#5f5a4f', '#7c7565', '#a29b87', '#c2bba5', '#dcd5bf', '#efe9d6'] as const;
@@ -170,7 +169,6 @@ interface MoonImages {
   left: HTMLImageElement;
   down: HTMLImageElement;
   mortar: HTMLImageElement;
-  mallet: HTMLImageElement;
 }
 
 let images: MoonImages | null = null;
@@ -180,7 +178,7 @@ function img(src: string) {
   return i;
 }
 export function moonImages(): MoonImages {
-  images ??= { right: img(rabbitRightUrl), left: img(rabbitLeftUrl), down: img(rabbitDownUrl), mortar: img(mortarUrl), mallet: img(malletUrl) };
+  images ??= { right: img(rabbitRightUrl), left: img(rabbitLeftUrl), down: img(rabbitDownUrl), mortar: img(mortarUrl) };
   return images;
 }
 const ok = (i: HTMLImageElement) => i.complete && i.naturalWidth > 0;
@@ -224,6 +222,8 @@ export interface RabbitPose {
   wave: number;
   /** 깡충 (위로 px) */
   hop?: number;
+  /** 떡방아 뒤 절구 뒤에서 오른쪽으로 나오는 정도 0(절구 뒤)~1(절구 오른쪽) */
+  out?: number;
 }
 
 const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
@@ -254,10 +254,11 @@ export const RABBIT_STAGES = {
 export function rabbitPoseAt(m: number, clock: number): RabbitPose {
   const S = RABBIT_STAGES;
   if (m < S.LOOK) {
-    // 떡방아 → STOP~LOOK 사이에 떡메를 천천히 내려놓는다
+    // 떡방아 → STOP부터 공이를 천천히 내려놓고(앞 절반), 절구 뒤에서 깡충 뛰어 오른쪽으로 나온다(뒤 절반)
     const p = poundAt(clock);
-    const k = 1 - clamp01((m - S.STOP) / (S.LOOK - S.STOP));
-    return { mode: 'pound', lift: p.lift * k, impact: p.impact * k, exclaim: 0, wave: 0 };
+    const t = clamp01((m - S.STOP) / (S.LOOK - S.STOP));
+    const k = 1 - clamp01(t * 2);
+    return { mode: 'pound', lift: p.lift * k, impact: p.impact * k, exclaim: 0, wave: 0, out: clamp01(t * 2 - 1) };
   }
   if (m < S.WAVE) {
     const into = (m - S.LOOK) / (S.WAVE - S.LOOK);
@@ -268,7 +269,8 @@ export function rabbitPoseAt(m: number, clock: number): RabbitPose {
 
 /** 달 캔버스 위 배치 (달 중심 c 기준, 1배 px): 왼쪽에 절구, 오른쪽(연 쪽)에 토끼 */
 const FEET_Y = 30;
-const MORTAR_X = -36;
+/** 절구를 토끼 바로 왼쪽에 붙인다 (토끼가 절구 가장자리에서 공이를 잡도록) */
+const MORTAR_X = -28;
 const RABBIT_X = 3;
 /** 달 중심 기준 토끼 앞발(오른쪽을 볼 때, 몸통 앞) — 클리어 때 연줄을 받는 곳 */
 export const RABBIT_HAND = { x: RABBIT_X + 28, y: FEET_Y - 31 + 22 } as const;
@@ -280,34 +282,54 @@ export function drawRabbitScene(g: CanvasRenderingContext2D, c: number, pose: Ra
   const im = moonImages();
   const feet = c + FEET_Y;
   const rx = c + RABBIT_X;
-  // 원본 그림(비율) 그대로: 팔·손잡이를 새로 그려 붙이지 않고, 통통 뛰는 움직임만 준다
-  const hopPound = pose.mode === 'pound' ? Math.round(pose.lift * 2) : 0;
+  // 원본 그림(비율) 그대로 쓰고, 팔을 늘여 그리지 않는다.
+  // 떡방아: 토끼가 절구 '뒤'에서 앞을 보고 서서(몸 아래는 절구에 가려진다), 절구 오른쪽에 세운 공이를 두 손으로 잡고 위아래로 찧는다.
+  const pounding = pose.mode === 'pound';
+  const out = pounding ? pose.out ?? 0 : 1;
+  const liftPx = pounding ? Math.round(pose.lift * 7) : 0;
   const hopWave = pose.mode === 'wave' ? Math.round(Math.abs(Math.sin(pose.wave * 6)) * 3) : 0;
-  const bob = (pose.mode === 'look' || pose.mode === 'reach' ? -1 : 0) - hopPound - hopWave;
-  const ry = feet - 31 + bob - Math.round(pose.hop ?? 0);
+  const bob = (pose.mode === 'look' || pose.mode === 'reach' ? -1 : 0) - hopWave;
   const mx = c + MORTAR_X;
   const my = feet - 33;
-  const bowlCx = mx + 20;
+  // 절구 뒤 자리: 얼굴이 절구 위로 올라오게
+  const behind = { x: mx + 4, y: my - 22 + (pose.lift > 0.5 ? -1 : 0) };
+  const side = { x: rx, y: feet - 31 + bob - Math.round(pose.hop ?? 0) };
+  // 절구 뒤 → 오른쪽: 깡충 뛰는 포물선
+  const ox = Math.round(behind.x + (side.x - behind.x) * out);
+  const oy = Math.round(behind.y + (side.y - behind.y) * out - Math.sin(out * Math.PI) * 10);
+  const atSide = out >= 1;
 
   // 발밑 그림자 (달 표면에 앉아 있는 느낌)
   g.fillStyle = MOON_ART.limb[0];
-  g.fillRect(rx + 6, feet + 1, 20, 1);
+  if (out > 0.6) g.fillRect(ox + 6, feet + 1, 20, 1);
   g.fillRect(mx + 4, feet + 1, 34, 1);
 
-  const head = { x: bowlCx - 1, y: my + 3 };
-  // 떡메는 늘 절구 안에 비스듬히 세워 두고(토끼가 손으로 잡지 않는다), 떡방아 땐 토끼가 절구 옆에서 콩콩 뛴다
-  const pounding = pose.mode === 'pound';
-  const grip = { x: bowlCx - 10, y: my - 18 };
-
-  // 그리는 순서: 절구 → 떡메 → 토끼 → 손 (토끼가 절구 앞쪽 오른편에 선다)
-  const sprite = gray(pounding ? im.left : pose.mode === 'wave' || pose.mode === 'hold' ? im.down : im.right);
+  const sprite = gray(out <= 0 ? im.down : !atSide || pose.mode === 'look' || pose.mode === 'reach' ? im.right : pose.mode === 'wave' || pose.mode === 'hold' ? im.down : im.right);
   const mortar = gray(im.mortar);
-  const mallet = gray(im.mallet);
+  const pestleX = mx + 29;
+  // 그리는 순서: (절구 뒤에 있을 땐) 토끼 → 절구 → 공이 → 손 / (나온 뒤엔) 절구 → 공이 → 토끼
+  const rabbitFirst = out < 0.35;
+  if (rabbitFirst && sprite) g.drawImage(sprite, ox, oy);
   if (mortar) g.drawImage(mortar, mx, my);
-  handle(g, grip.x, grip.y, head.x, head.y + 3);
-  if (mallet) g.drawImage(mallet, head.x - 6, head.y - 3);
-  if (sprite) g.drawImage(sprite, rx, ry);
-
+  // 공이(절굿공이): 찧을 땐 바닥이 절구 구멍에 닿고, 들면 올라간다. 토끼가 나온 뒤엔 절구에 세워 둔다
+  const bottom = my + 10 - liftPx;
+  pestle(g, pestleX, bottom - 26, bottom);
+  if (pounding && out <= 0) {
+    // 두 손으로 공이를 쥔다 (토끼 턱 아래, 절구 테두리 위)
+    const hy = oy + 21 - liftPx;
+    paw(g, pestleX - 1, hy + 3, false);
+    paw(g, pestleX + 1, hy - 2, false);
+    // 쿵! 찧을 때 떡 부스러기가 톡 튄다
+    if (pose.impact > 0) {
+      const k = 1 - pose.impact;
+      g.fillStyle = RABBIT_PAL.furLight;
+      g.fillRect(pestleX - 5 - Math.round(k * 3), my + 4 - Math.round(k * 6), 2, 2);
+      g.fillRect(pestleX - 9 - Math.round(k * 4), my + 6 - Math.round(k * 4), 1, 1);
+      g.fillRect(pestleX + 3 + Math.round(k * 2), my + 4 - Math.round(k * 5), 1, 1);
+    }
+  }
+  if (!rabbitFirst && sprite) g.drawImage(sprite, ox, oy);
+  const ry = oy;
 
   if (pose.mode === 'look' || pose.mode === 'reach') {
     // 고개를 들어 연 쪽(오른쪽)을 본다 '!'
@@ -337,23 +359,23 @@ export function drawRabbitScene(g: CanvasRenderingContext2D, c: number, pose: Ra
   }
 }
 
-/** 떡메 손잡이 (테두리 + 나무색, 2px) */
-function handle(g: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number) {
-  const n = Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0))));
-  g.fillStyle = WOOD.edge;
-  for (let i = 0; i <= n; i++) {
-    const t = i / n;
-    g.fillRect(Math.round(x0 + (x1 - x0) * t) - 1, Math.round(y0 + (y1 - y0) * t) - 1, 3, 3);
-  }
-  for (let i = 0; i <= n; i++) {
-    const t = i / n;
-    const x = Math.round(x0 + (x1 - x0) * t);
-    const y = Math.round(y0 + (y1 - y0) * t);
-    g.fillStyle = WOOD.mid;
-    g.fillRect(x, y, 1, 1);
-    g.fillStyle = WOOD.light;
-    g.fillRect(x - 1, y, 1, 1);
-  }
+/** 공이(절굿공이): 세로로 세운 나무 막대, 위·아래 끝이 조금 굵다. x = 가운데, y0 = 위 끝, y1 = 아래 끝 */
+function pestle(g: CanvasRenderingContext2D, x: number, y0: number, y1: number) {
+  const W = WOOD;
+  // 테두리
+  g.fillStyle = W.edge;
+  g.fillRect(x - 2, y0, 5, 5);
+  g.fillRect(x - 1, y0, 3, y1 - y0 + 1);
+  g.fillRect(x - 2, y1 - 5, 5, 6);
+  // 속
+  g.fillStyle = W.mid;
+  g.fillRect(x - 1, y0 + 1, 3, 3);
+  g.fillRect(x, y0 + 1, 1, y1 - y0 - 1);
+  g.fillRect(x - 1, y1 - 4, 3, 4);
+  // 빛 받는 왼쪽
+  g.fillStyle = W.light;
+  g.fillRect(x - 1, y0 + 1, 1, 2);
+  g.fillRect(x - 1, y1 - 4, 1, 3);
 }
 
 /** 토끼 손 (테두리 + 털색, 펴면 분홍 발바닥) */

@@ -53,15 +53,15 @@ describe('마을 랭킹 게시판 연동', () => {
     expect(w.calls).toEqual([['kite', { score: 1000, clear_ms: 92345 }]]);
   });
 
-  it('1000m에 못 닿았으면 도달 시간 없이 높이만 보낸다', async () => {
+  it('1000m에 못 닿은 판은 기록하지 않는다 (마을에 보내지 않고 순위도 없음)', async () => {
     const w = fakeWin({ rank: { rank: 12, total: 12, saved: false, loggedIn: false } });
-    await submitKiteRank(512.4, null, w);
-    expect(w.calls).toEqual([['kite', { score: 512, clear_ms: null }]]);
+    expect(await submitKiteRank(512.4, null, w)).toBeNull();
+    expect(w.calls).toEqual([]);
   });
 
   it('마을 밖이거나 서버 답이 이상하면 순위 없음', async () => {
-    expect(await submitKiteRank(300, null, fakeWin({ inVillage: false }))).toBeNull();
-    expect(await submitKiteRank(300, null, fakeWin({ rank: null }))).toBeNull();
-    expect(await submitKiteRank(300, null, fakeWin({ rank: { rank: 0, total: 5 } }))).toBeNull();
+    expect(await submitKiteRank(1000, 95, fakeWin({ inVillage: false }))).toBeNull();
+    expect(await submitKiteRank(1000, 95, fakeWin({ rank: null }))).toBeNull();
+    expect(await submitKiteRank(1000, 95, fakeWin({ rank: { rank: 0, total: 5 } }))).toBeNull();
   });
 });

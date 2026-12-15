@@ -15,7 +15,8 @@ interface Props {
 }
 
 /** 전체 순위 한 줄: 로그인한 사람은 게시판에 올라간 순위, 손님은 '이 기록이면 몇 등' */
-function RankLine({ rank }: { rank: RankInfo | null | 'loading' }) {
+function RankLine({ rank, cleared }: { rank: RankInfo | null | 'loading'; cleared: boolean }) {
+  if (!cleared) return <p className="rank-line is-loading">1000m에 도달하면 랭킹에 올라가요</p>;
   if (rank === null) return null;
   if (rank === 'loading') return <p className="rank-line is-loading">전체 순위 확인 중…</p>;
   return (
@@ -69,7 +70,7 @@ export default function ResultCard({ outcome, best, rank, onRetry, onHome, onVil
       <div className={`v-card result-card${isNewBest || cleared ? ' is-best' : ''}`}>
         <h2 className="card-title">{HEADINGS[reason ?? 'crash']}</h2>
         {isNewBest && <p className="new-best">신기록!</p>}
-        <RankLine rank={rank} />
+        <RankLine rank={rank} cleared={outcome.cleared} />
 
         <div className="title-badge">
           <span className="title-badge__label">{isNewTitle ? '새 칭호!' : '칭호'}</span>
