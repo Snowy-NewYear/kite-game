@@ -220,8 +220,6 @@ export const COMBO = {
   /** 연속 10초 = PERFECT COMBO ×1, 이후 5초마다 +1 */
   COMBO_AT: 10,
   COMBO_EVERY: 5,
-  /** 구간을 이만큼 짧게 벗어난 것은 연속 기록을 끊지 않는다 (한 번 삐끗한 걸로 콤보를 잃지 않게) */
-  BREAK_GRACE: 0.45,
 } as const;
 
 

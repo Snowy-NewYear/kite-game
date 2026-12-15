@@ -18,9 +18,8 @@ export function updateCombo(c: ComboState, overlap: number, dt: number): { event
   const events: SimEvent[] = [];
 
   if (overlap < COMBO.MIN_OVERLAP) {
-    // 아주 잠깐 벗어난 것은 봐준다: 연속 시간은 멈추지만 끊기지는 않는다
+    // 40% 미만으로 걸치면(균형이 줄어드는 순간) 연속 시간도 바로 처음부터
     c.outTime += dt;
-    if (c.outTime < COMBO.BREAK_GRACE && c.streak > 0) return { events };
     if (c.streak >= COMBO.GOOD_AT) events.push('comboBreak');
     c.streak = 0;
     c.combo = 0;

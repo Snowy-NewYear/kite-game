@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { clearScene, handPoint, MOON, moonAt } from './clearScene';
 import { poundAt, RABBIT_HAND, rabbitPoseAt, RABBIT_STAGES } from './moonScene';
-import { ALTITUDE, CLEAR_SCENE, COMBO, COUNTDOWN_DURATION, GAME, SPACE, STEP1, WIND } from './constants';
+import { ALTITUDE, CLEAR_SCENE, COUNTDOWN_DURATION, GAME, SPACE, STEP1, WIND } from './constants';
 import { cardFor, chipFor } from './gameEvents';
 import { ICON_KEYS } from './eventIcons';
 import {
@@ -178,11 +178,11 @@ describe('PERFECT · 콤보', () => {
     expect(comboCountAt(14.9)).toBe(1);
   });
 
-  it('구간을 (BREAK_GRACE보다 오래) 벗어나면 연속 기록과 콤보가 초기화되고, 최대 콤보는 남는다', () => {
+  it('40% 미만으로 걸치면 연속 기록과 콤보가 바로 초기화되고, 최대 콤보는 남는다', () => {
     const c = createCombo();
     for (let t = 0; t < 11; t += DT) updateCombo(c, 1, DT);
     const events: string[] = [];
-    for (let t = 0; t < COMBO.BREAK_GRACE + 0.05; t += DT) events.push(...updateCombo(c, 0, DT).events);
+    events.push(...updateCombo(c, 0.39, DT).events);
     expect(events).toContain('comboBreak');
     expect(c.streak).toBe(0);
     expect(c.combo).toBe(0);
@@ -217,18 +217,17 @@ describe('고도: 잘하면 오르고 못하면 떨어진다', () => {
     expect(climbRateFor(1)).toBeGreaterThan(-climbRateFor(0));
   });
 
-  it('한두 번 짧게 놓친 것은 손해가 거의 없다: 잠깐은 멈춰 있고, 연속 기록도 이어진다', () => {
+  it('짧게 놓치면 높이는 잠깐 멈춰 있지만, 연속 기록은 바로 끊긴다', () => {
     const sim = createSim();
     sim.missTime = ALTITUDE.MISS_GRACE * 0.5;
     expect(climbTarget(sim, 0, 1)).toBe(0);
     sim.missTime = ALTITUDE.MISS_GRACE + 0.1;
     expect(climbTarget(sim, 0, 1)).toBeLessThan(0);
-    // 연속 기록: BREAK_GRACE 안에 돌아오면 끊기지 않는다
+    // 연속 기록: 40% 미만으로 한 번만 걸쳐도 처음부터
     const c = createCombo();
     for (let t = 0; t < 4; t += DT) updateCombo(c, 1, DT);
-    for (let t = 0; t < COMBO.BREAK_GRACE * 0.6; t += DT) updateCombo(c, 0, DT);
     expect(c.streak).toBeGreaterThan(3.9);
-    for (let t = 0; t < COMBO.BREAK_GRACE; t += DT) updateCombo(c, 0, DT);
+    updateCombo(c, 0.3, DT);
     expect(c.streak).toBe(0);
   });
 
@@ -358,10 +357,10 @@ describe('콤보 보너스', () => {
     expect(boosts).toEqual([10, 15, 20, 25, 30, 30]);
     expect(perfectChain(sim)).toBe(6);
 
-    // 구간을 오래 벗어나면 연속이 끊긴다 (짧게는 봐준다)
+    // 구간을 벗어나면 연속이 끊긴다
     sim.bar.pos = 0;
     Object.assign(sim.zone, { center: 0.9, goal: 0.9, vel: 0, retargetIn: 99 });
-    for (let t = 0; t < COMBO.BREAK_GRACE + 0.1; t += DT) stepSim(sim, DT, { pressed: false, taps: 0 }, rng);
+    for (let t = 0; t < 0.5; t += DT) stepSim(sim, DT, { pressed: false, taps: 0 }, rng);
     expect(perfectChain(sim)).toBe(1);
   });
 

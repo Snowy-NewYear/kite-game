@@ -92,7 +92,7 @@ export interface ComboState {
   tier: ComboTier;
   maxCombo: number;
   bestStreak: number;
-  /** 구간 밖에 나가 있는 시간 (BREAK_GRACE 안이면 연속 기록이 이어진다) */
+  /** 구간 밖(40% 미만)에 나가 있는 시간 */
   outTime: number;
 }
 
