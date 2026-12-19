@@ -997,24 +997,6 @@
 }
 
 /* ───── 연속 시간·콤보 (게이지 왼쪽 위) ───── */
-.streak-tag {
-  position: absolute;
-  z-index: 2;
-  padding: 2px 8px 3px;
-  border-radius: 8px;
-  background: rgba(30, 22, 64, 0.78);
-  border: 2px solid rgba(255, 255, 255, 0.25);
-  color: #fff;
-  font-size: 13px;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-  pointer-events: none;
-}
-.streak-tag b {
-  font-weight: 400;
-  font-size: 16px;
-  color: #c4e8c0;
-}
 
 /* ───── 판정 문구 (화면 아래쪽 가운데, 이벤트 안내와 다른 자리) ───── */
 .judge-pop {
@@ -1030,6 +1012,8 @@
   transform: translate(-50%, -50%);
   pointer-events: none;
   animation: judge-rise 1.1s ease-out both;
+  /* 연을 따라 움직일 때 끊기지 않게 (HUD는 50ms마다 갱신) */
+  transition: left 0.05s linear, top 0.05s linear;
 }
 .judge-pop--good { --judge-color: #c4e8c0; --judge-edge: #7fc27f; }
 .judge-pop--perfect, .judge-pop--combo { --judge-color: var(--gold); --judge-edge: var(--gold-edge); font-size: 22px; }

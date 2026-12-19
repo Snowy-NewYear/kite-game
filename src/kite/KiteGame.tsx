@@ -7,7 +7,7 @@ import { readPlayerAnimal } from './village';
 import { kiteOptions, readKiteChoice, saveKiteChoice, type KiteLook, type KiteOption } from './kiteChoices';
 import KitePicker, { KiteSelectButton } from './ui/KitePicker';
 import { setVibrationEnabled, vibrate } from './haptics';
-import { bonusFor, createSim, devJumpTo, heightMeters, isActivePhase, perfectChain, resetToIdle, startGame, stepSim, timeLeft } from './logic';
+import { createSim, devJumpTo, heightMeters, isActivePhase, perfectChain, resetToIdle, startGame, stepSim, timeLeft } from './logic';
 import { cardFor, chipFor, type ChipInfo, type EventInfo } from './gameEvents';
 import { ghostScreenPos, presenceFor, SkyRoom, type Ghost } from './multiplayer';
 import { Renderer } from './render';
@@ -64,7 +64,6 @@ interface Hud {
   chip: ChipInfo | null;
   /** 판이 끝난 순간 높이 (m) */
   endHeight: number;
-  streak: number;
   combo: number;
   ghosts: GhostTag[];
   /** 지금 함께 날고 있는 다른 사람 수 */
@@ -86,7 +85,6 @@ const EMPTY_HUD: Hud = {
   phaseTime: 0,
   chip: null,
   endHeight: 0,
-  streak: 0,
   combo: 0,
   ghosts: [],
   othersFlying: 0,
@@ -417,13 +415,13 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
           break;
         case 'perfect':
           // 우주에서는 PERFECT 때 연 둘레에 별빛이 퍼진다
-          showPopup(`PERFECT! +${bonusFor(sim)}m`, inSpace ? 'star' : 'perfect');
+          showPopup('PERFECT!', inSpace ? 'star' : 'perfect');
           renderer?.burstAtKite(sim, inSpace ? 'star' : 'perfect');
           kiteAudio.play('perfect');
           vibrate(VIBRATION.PERFECT);
           break;
         case 'combo': {
-          showPopup(`PERFECT ×${perfectChain(sim)} +${bonusFor(sim)}m`, inSpace ? 'star' : 'combo');
+          showPopup(`PERFECT ×${perfectChain(sim)}`, inSpace ? 'star' : 'combo');
           renderer?.burstAtKite(sim, inSpace ? 'star' : 'combo');
           kiteAudio.play('combo');
           vibrate(VIBRATION.PERFECT);
@@ -560,7 +558,6 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
           phaseTime: sim.phaseTime,
           chip: sim.phase === 'step2' ? chipFor(sim) : null,
           endHeight: sim.endHeight,
-          streak: sim.combo.streak,
           combo: sim.combo.combo,
           ghosts: sim.phase === 'step2' || sim.phase === 'crash' || sim.phase === 'timeup' ? toTags(ghosts, myAlt) : [],
           othersFlying: ghosts.length,
@@ -664,11 +661,16 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
   const buttonLabel =
     phase === 'step1' ? '' : phase === 'step2' ? '꾹 누르기' : phase === 'countdown' ? '준비' : phase === 'launch' ? '슝!' : '';
   const showHint = phase === 'step2' && hud.phaseTime < 3.2;
-  // 화면 위 글자 자리: 게이지 왼쪽 위(연속 시간)·화면 아래쪽(판정). 렌더러가 아는 게이지 위치에서 정한다.
+  // 판정 문구(GOOD·PERFECT·MISS) 자리: 내 연 바로 아래, 연을 따라 움직인다.
+  // 화면 왼쪽 끝·오른쪽 게이지·아래 조작 영역에 걸리지 않게 안쪽으로 붙잡는다.
   const layout = rendererRef.current?.uiLayout() ?? null;
   const gaugeLeft = layout ? layout.gauge.x0 : 0.82;
-  const streakAt = { right: 1 - gaugeLeft + 0.01, top: layout ? layout.gauge.y0 + 0.012 : 0.1 };
-  const judgeAt = { left: 0.5, top: 0.86 };
+  const judgeAt = layout
+    ? {
+        left: Math.min(Math.max((layout.kite.x0 + layout.kite.x1) / 2, 0.2), gaugeLeft - 0.17),
+        top: Math.min(Math.max(layout.kite.y1 + 0.035, 0.18), 0.8),
+      }
+    : { left: 0.5, top: 0.6 };
   const clearMessage = phase === 'clear' && hud.phaseTime >= CLEAR_SCENE.BANNER;
   // 상태 칩: 그 이벤트의 안내 카드가 떴던 자리 (카드 없이 시작된 경우엔 지금 비어 있는 가운데 자리)
   const chipAt = hud.chip && slotRef.current?.key === hud.chip.key ? slotRef.current : pickCardSlot(layout);
@@ -756,9 +758,6 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
             chipAt={chipAt}
             popup={popup}
             ghosts={hud.ghosts}
-            streak={hud.streak}
-            showStreak={!showHint}
-            streakAt={streakAt}
             judgeAt={judgeAt}
           />
         )}

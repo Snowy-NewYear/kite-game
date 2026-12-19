@@ -38,12 +38,7 @@ interface Props {
   chipAt: { top: number; left: number };
   popup: Popup | null;
   ghosts: readonly GhostTag[];
-  /** 연속 시간 표시 (게이지 바로 위·왼쪽) */
-  streak: number;
-  showStreak: boolean;
-  /** 연속 시간 표시 자리 (무대 비율): 게이지 왼쪽 위 */
-  streakAt: { right: number; top: number };
-  /** 판정 문구 자리 (무대 비율): 게이지 왼쪽 아래 영역 가운데 */
+  /** 판정 문구 자리 (무대 비율): 내 연 바로 아래 (연을 따라 움직인다) */
   judgeAt: { left: number; top: number };
 }
 
@@ -51,11 +46,10 @@ interface Props {
  * STEP 2 화면 위 정보. 서로 겹치지 않게 자리를 나눈다:
  *   - 이벤트 안내 카드: 가운데(연·달을 피한 높이), 1.8초 뒤 작은 상태 칩으로 바뀜
  *   - 이벤트 상태 칩: 안내 카드가 있던 같은 가운데 자리 (이름 + 남은 시간, 한 줄)
- *   - 연속 시간: 게이지 왼쪽 위
- *   - 판정(GOOD·PERFECT·MISS): 화면 아래쪽 가운데
+ *   - 판정(GOOD·PERFECT·MISS): 내 연 바로 아래
  * 모두 pointer-events: none 이라 조작을 막지 않는다.
  */
-export default function FlightHud({ card, chip, chipAt, popup, ghosts, streak, showStreak, streakAt, judgeAt }: Props) {
+export default function FlightHud({ card, chip, chipAt, popup, ghosts, judgeAt }: Props) {
   // 안내 카드가 떠 있는 동안 같은 이벤트의 칩은 숨긴다 (같은 내용이 두 번 보이지 않게)
   const showChip = chip && !(card && card.info.key === chip.key);
   return (
@@ -103,11 +97,6 @@ export default function FlightHud({ card, chip, chipAt, popup, ghosts, streak, s
         </div>
       )}
 
-      {showStreak && streak >= 0.3 && (
-        <div className="streak-tag" style={{ right: `${streakAt.right * 100}%`, top: `${streakAt.top * 100}%` }} aria-hidden>
-          <b>{streak.toFixed(1)}초</b>
-        </div>
-      )}
 
       {popup && (
         <div key={popup.id} className={`judge-pop judge-pop--${popup.tone}`} style={{ left: `${judgeAt.left * 100}%`, top: `${judgeAt.top * 100}%` }} aria-live="polite">
