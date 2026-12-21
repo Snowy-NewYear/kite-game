@@ -23,7 +23,7 @@ import {
 import type { Phase, Sim, SimEvent } from './types';
 import FlightHud, { type EventCardState, type GhostTag, type Popup } from './ui/FlightHud';
 import ResultCard from './ui/ResultCard';
-import SettingsPanel, { GearButton } from './ui/SettingsPanel';
+import SettingsPanel, { ExitButton, GearButton, LeaveConfirm } from './ui/SettingsPanel';
 import ReelFace, { type ReelState } from './ui/ReelFace';
 import { submitKiteRank, type RankInfo } from './villageRank';
 import DevAltitude from './ui/DevAltitude';
@@ -188,6 +188,8 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
   const [tutorialOpen, setTutorialOpen] = useState(false);
   /** 시작·결과 화면에서 톱니바퀴로 연 설정 창 (게임 중에는 일시정지가 같은 창을 연다) */
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** 게임 중 [나가기]를 눌렀을 때 묻는 창 */
+  const [leaveAsk, setLeaveAsk] = useState(false);
 
   // 함께 날리기: 같은 페이지를 연 사람들과 연 상태를 주고받는다 (없으면 혼자 모드)
   useEffect(() => {
@@ -303,6 +305,8 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
   }, [resetTransient]);
 
   const backToVillage = useCallback(() => {
+    setLeaveAsk(false);
+    setSettingsOpen(false);
     resetToIdle(simRef.current);
     resetTransient();
     setPhase('idle');
@@ -621,8 +625,10 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
     const isTapKey = (k: string) => k === ' ' || k === 'ArrowUp' || k === 'Enter';
     const down = (e: KeyboardEvent) => {
       if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') {
-        if (simRef.current.paused) resume();
-        else pause();
+        if (simRef.current.paused) {
+          setLeaveAsk(false);
+          resume();
+        } else pause();
         return;
       }
       if (!isTapKey(e.key)) return;
@@ -659,7 +665,8 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
   const runBest = phase === 'step2' ? hud.maxHeight : ended ? outcome?.height ?? 0 : 0;
   const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
   const buttonLabel =
-    phase === 'step1' ? '' : phase === 'step2' ? '꾹 누르기' : phase === 'countdown' ? '준비' : phase === 'launch' ? '슝!' : '';
+    // 비행 중 얼레 아래 '꾹 누르기' 글자는 뺀다 (수정 요청 2026-12-21)
+    phase === 'countdown' ? '준비' : phase === 'launch' ? '슝!' : '';
   const showHint = phase === 'step2' && hud.phaseTime < 3.2;
   // 판정 문구(GOOD·PERFECT·MISS) 자리: 내 연 바로 아래, 연을 따라 움직인다.
   // 화면 왼쪽 끝·오른쪽 게이지·아래 조작 영역에 걸리지 않게 안쪽으로 붙잡는다.
@@ -673,37 +680,49 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
     : { left: 0.5, top: 0.6 };
   const clearMessage = phase === 'clear' && hud.phaseTime >= CLEAR_SCENE.BANNER;
   // 상태 칩: 그 이벤트의 안내 카드가 떴던 자리 (카드 없이 시작된 경우엔 지금 비어 있는 가운데 자리)
+  // 위쪽 막대의 높이 기록은 실제 게임이 시작된 뒤에만 (시작 화면·게임 방법·카운트다운·결과 창에서는 숨김)
+  const showScores = phase === 'step1' || phase === 'launch' || phase === 'step2' || phase === 'crash' || phase === 'timeup' || phase === 'clear';
+  /** 오른쪽 위 [나가기]: 게임 중이면 멈추고 한 번 묻고, 아니면 바로 마을로 */
+  const onExit = () => {
+    if (isActivePhase(simRef.current.phase)) {
+      pause();
+      setLeaveAsk(true);
+    } else backToVillage();
+  };
   const chipAt = hud.chip && slotRef.current?.key === hud.chip.key ? slotRef.current : pickCardSlot(layout);
 
   return (
     <div className="kite-root" onContextMenu={(e) => e.preventDefault()}>
-      <header className="kite-hud">
-        <h1 className="kite-title">연날리기</h1>
-        <dl className="kite-scores">
-          {phase === 'step2' && (
-            <div className={hud.flightLeft <= 20 ? 'is-hurry' : ''}>
-              <dt>남은 시간</dt>
-              <dd>{mmss(hud.flightLeft)}</dd>
-            </div>
-          )}
-          <div>
-            <dt>현재 높이</dt>
-            <dd>{formatMeters(nowHeight)}</dd>
-          </div>
-          <div>
-            <dt>최고 높이</dt>
-            <dd>{formatMeters(runBest)}</dd>
-          </div>
-        </dl>
-        {/* 오른쪽 위 톱니바퀴: 설정(소리·진동·계속하기·마을로 돌아가기). 날고 있을 땐 게임을 멈춘다 */}
+      {/* 위쪽 막대: 왼쪽 톱니바퀴(설정) · 게임 이름 / 오른쪽 기록 · [나가기] — 가로형 게임과 같은 틀 */}
+      <header className={`kite-hud v-topbar${showScores ? ' has-scores' : ''}`}>
         <GearButton
-          disabled={playing && !canPause && !paused}
+          disabled={(playing && !canPause && !paused) || leaveAsk}
           onClick={() => {
             if (paused) return;
             if (playing) pause();
             else setSettingsOpen(true);
           }}
         />
+        <h1 className="kite-title">연날리기</h1>
+        {showScores && (
+          <dl className="kite-scores">
+            {phase === 'step2' && (
+              <div className={hud.flightLeft <= 20 ? 'is-hurry' : ''}>
+                <dt>남은 시간</dt>
+                <dd>{mmss(hud.flightLeft)}</dd>
+              </div>
+            )}
+            <div>
+              <dt>현재 높이</dt>
+              <dd>{formatMeters(nowHeight)}</dd>
+            </div>
+            <div>
+              <dt>최고 높이</dt>
+              <dd>{formatMeters(runBest)}</dd>
+            </div>
+          </dl>
+        )}
+        <ExitButton onClick={onExit} />
       </header>
 
       <div className="kite-stage" ref={stageRef}>
@@ -810,12 +829,14 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
                 <button type="button" className="v-btn v-btn--main" onClick={start}>
                   재도전
                 </button>
-                <button type="button" className="v-btn" onClick={goHome}>
-                  처음으로
-                </button>
-                <button type="button" className="v-btn" onClick={backToVillage}>
-                  마을로
-                </button>
+                <div className="card-actions--row card-actions--two">
+                  <button type="button" className="v-btn" onClick={goHome}>
+                    처음으로
+                  </button>
+                  <button type="button" className="v-btn" onClick={backToVillage}>
+                    마을로
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -850,15 +871,21 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
           />
         )}
 
-        {(paused || settingsOpen) && (
+        {(paused || settingsOpen) && !leaveAsk && (
           <SettingsPanel
             settings={settings}
             onChange={changeSettings}
             onResume={() => (paused ? resume() : setSettingsOpen(false))}
             onHome={paused ? goHome : undefined}
-            onVillage={() => {
-              setSettingsOpen(false);
-              backToVillage();
+          />
+        )}
+
+        {leaveAsk && (
+          <LeaveConfirm
+            onLeave={backToVillage}
+            onStay={() => {
+              setLeaveAsk(false);
+              resume();
             }}
           />
         )}

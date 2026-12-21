@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import type { GameOutcome } from '../stats';
 import { formatMeters, formatSeconds } from '../storage';
 import type { RankInfo } from '../villageRank';
+import { Medal } from './SettingsPanel';
 
 interface Props {
   outcome: GameOutcome;
@@ -14,20 +15,26 @@ interface Props {
   rank: RankInfo | null | 'loading';
 }
 
-/** 전체 순위 한 줄: 로그인한 사람은 게시판에 올라간 순위, 손님은 '이 기록이면 몇 등' */
-function RankLine({ rank, cleared }: { rank: RankInfo | null | 'loading'; cleared: boolean }) {
-  if (!cleared) return <p className="rank-line is-loading">1000m에 도달하면 랭킹에 올라가요</p>;
+/** 구분선 아래 한 줄: 1000m 못 닿았으면 남은 높이, 닿았으면 전체 순위 (마을 밖이면 없음) */
+function RankNote({ rank, cleared, height }: { rank: RankInfo | null | 'loading'; cleared: boolean; height: number }) {
+  if (!cleared) return <p className="rs-note">랭킹 등록까지 <b>{Math.max(1, Math.ceil(GOAL_M - Math.floor(height)))}m</b> 남았어요!</p>;
   if (rank === null) return null;
-  if (rank === 'loading') return <p className="rank-line is-loading">전체 순위 확인 중…</p>;
+  if (rank === 'loading') return <p className="rs-note">전체 순위 확인 중…</p>;
+  if (rank.loggedIn)
+    return (
+      <p className="rs-note">
+        전체 랭킹 <b>{rank.rank}등</b> / {rank.total}명
+      </p>
+    );
   return (
-    <p className="rank-line">
-      {rank.loggedIn ? '전체 랭킹 ' : '이 기록이면 전체 '}
-      <b>{rank.rank}등</b>
-      <small> / {rank.total}명</small>
-      {!rank.loggedIn && <span className="rank-line__note">로그인하면 마을 랭킹 게시판에 올라가요</span>}
+    <p className="rs-note">
+      이 기록이면 전체 <b>{rank.rank}등</b> · 로그인하면 랭킹에 기록돼요
     </p>
   );
 }
+
+/** 랭킹은 1000m(달)에 닿은 판만 */
+const GOAL_M = 1000;
 
 const CONFETTI_COLORS = ['#c8574f', '#f2d27a', '#5d7bb0', '#9fd0a3', '#f6f1e7'];
 
@@ -62,26 +69,26 @@ const HEADINGS = {
   crash: '연이 떨어졌어요!',
 } as const;
 
+/** 결과 창 (수정 요청 2026-12-21: 요소를 줄여 한눈에) — 제목 · 신기록 · 큰 기록 · 칭호 · 기록 3줄 · 구분선 · 랭킹 한 줄 · 버튼 */
 export default function ResultCard({ outcome, best, rank, onRetry, onHome, onVillage }: Props) {
-  const { height, flightTime, isNewBest, title, isNewTitle, next, maxCombo, reason, cleared } = outcome;
+  const { height, flightTime, isNewBest, title, isNewTitle, maxCombo, reason, cleared } = outcome;
   return (
     <div className="overlay">
       {(isNewBest || cleared) && <Confetti />}
-      <div className={`v-card result-card${isNewBest || cleared ? ' is-best' : ''}`}>
+      <div className={`v-card result-card rs-card${isNewBest || cleared ? ' is-best' : ''}`}>
         <h2 className="card-title">{HEADINGS[reason ?? 'crash']}</h2>
-        {isNewBest && <p className="new-best">신기록!</p>}
-        <RankLine rank={rank} cleared={outcome.cleared} />
+        {isNewBest && <p className="rs-new">신기록!</p>}
+        <p className="rs-big">{formatMeters(height)}</p>
+        <p className="rs-big-label">최고 높이</p>
 
-        <div className="title-badge">
-          <span className="title-badge__label">{isNewTitle ? '새 칭호!' : '칭호'}</span>
-          <b>{title.name}</b>
-        </div>
+        <p className="rs-title">
+          <Medal />
+          <span>
+            {isNewTitle ? '새 칭호' : '칭호'} · <b>{title.name}</b>
+          </span>
+        </p>
 
-        <dl className="result-list">
-          <div>
-            <dt>최고 높이</dt>
-            <dd className="result-big">{formatMeters(height)}</dd>
-          </div>
+        <dl className="rs-list">
           <div>
             <dt>개인 최고</dt>
             <dd>{formatMeters(best)}</dd>
@@ -92,19 +99,12 @@ export default function ResultCard({ outcome, best, rank, onRetry, onHome, onVil
           </div>
           <div>
             <dt>최대 콤보</dt>
-            <dd>{maxCombo > 0 ? `×${maxCombo}` : '-'}</dd>
+            <dd>{maxCombo > 0 ? `×${maxCombo}` : '–'}</dd>
           </div>
         </dl>
 
-        <p className="next-title">
-          {next ? (
-            <>
-              <b>{next.title.name}</b>까지 {next.remaining}m!
-            </>
-          ) : (
-            '최고 칭호 달성!'
-          )}
-        </p>
+        <hr className="rs-sep" />
+        <RankNote rank={rank} cleared={cleared} height={height} />
 
         <div className="card-actions">
           <button type="button" className="v-btn v-btn--main" onClick={onRetry}>
