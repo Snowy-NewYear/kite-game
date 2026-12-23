@@ -217,10 +217,10 @@ export const STORM_KITE = {
 
 export const COMBO = {
   /**
-   * 연속 시간(GOOD·PERFECT·콤보)이 쌓이는 겹침 비율: 내 막대가 80% 이상 초록 구간 안에 있어야 한다.
+   * 연속 시간(GOOD·PERFECT·콤보)이 쌓이는 겹침 비율: 내 막대가 70% 이상 초록 구간 안에 있어야 한다.
    * 높이·균형은 이보다 느슨한 STEP2.SUCCESS_OVERLAP(40%)로 판정한다.
    */
-  MIN_OVERLAP: 0.8,
+  MIN_OVERLAP: 0.7,
   GOOD_AT: 3,
   PERFECT_AT: 5,
   /** 연속 10초 = PERFECT COMBO ×1, 이후 5초마다 +1 */

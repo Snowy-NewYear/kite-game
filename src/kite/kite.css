@@ -1929,7 +1929,7 @@
 .tut-body .card-eyebrow { justify-self: center; }
 .tut-card .tut-title { font-size: 20px; margin: 0; }
 .tut-card .tut-art { margin: 2px 0; }
-.tut-card .tut-lead { font-size: 15px; line-height: 1.45; }
+.tut-card .tut-lead { font-size: 15px; line-height: 1.45; white-space: pre-line; }
 .tut-card .tut-lines { gap: 4px; }
 .tut-card .tut-lines li { font-size: 14px; line-height: 1.45; }
 .card-actions.tut-actions { flex: 0 0 auto; grid-template-columns: 1fr 1fr; gap: 10px; }

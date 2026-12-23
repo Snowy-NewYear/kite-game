@@ -19,7 +19,7 @@ const PAGES: Page[] = [
   {
     title: '① 연 띄우기',
     art: 'step1',
-    lead: '금색 막대가 초록 구간에 들어오면 화면 아래 얼레를 터치!',
+    lead: '금색 막대가 초록 구간에 들어오면\n화면 아래 얼레를 터치!',
     items: ['성공: 한 칸 상승', '실패: 한 칸 하락', `${STEP1.TARGET_HITS}칸을 채우면 연이 떠요!`],
   },
   {
@@ -37,7 +37,7 @@ const PAGES: Page[] = [
   {
     title: '④ 연속 성공',
     art: 'combo',
-    lead: '내 막대를 80% 이상 초록 구간 안에!',
+    lead: '내 막대를 70% 이상 초록 구간 안에!',
     items: ['3초 유지 → GOOD', '5초 유지 → PERFECT!', `PERFECT 연속 성공 → 보너스 최대 +${B[B.length - 1]}m`],
   },
   {
