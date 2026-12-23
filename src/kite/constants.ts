@@ -91,12 +91,13 @@ export interface DifficultyPoint {
 export const DIFFICULTY_CURVE: readonly DifficultyPoint[] = [
   // 3분 안에 사람이 1000m에 닿을 수 있도록 (2026-12-04) 전체적으로 낮춤: 구간 더 넓고 느리게, 놓쳤을 때 덜 줄게
   // 2026-12-13: 일반 플레이어도 3분을 버티며 800m 언저리까지 갈 수 있게, 놓쳤을 때 균형이 덜 줄도록 다시 낮춤
-  { t: 0, zoneSize: 0.36, maxSpeed: 0.1, accel: 0.3, retargetMin: 2.4, retargetMax: 3.2, drainBonus: 0 },
-  { t: 15, zoneSize: 0.35, maxSpeed: 0.15, accel: 0.42, retargetMin: 2.0, retargetMax: 2.8, drainBonus: 0.02 },
-  { t: 30, zoneSize: 0.33, maxSpeed: 0.21, accel: 0.6, retargetMin: 1.6, retargetMax: 2.4, drainBonus: 0.04 },
-  { t: 60, zoneSize: 0.3, maxSpeed: 0.27, accel: 0.78, retargetMin: 1.3, retargetMax: 2.0, drainBonus: 0.07 },
-  { t: 90, zoneSize: 0.28, maxSpeed: 0.32, accel: 0.92, retargetMin: 1.1, retargetMax: 1.7, drainBonus: 0.1 },
-  { t: 150, zoneSize: 0.26, maxSpeed: 0.38, accel: 1.08, retargetMin: 0.9, retargetMax: 1.5, drainBonus: 0.14 },
+  // 2026-12-23: 1000m가 너무 쉽다는 피드백 → 초록 구간 최대 속도·가속도를 모두 15% 올림
+  { t: 0, zoneSize: 0.36, maxSpeed: 0.115, accel: 0.345, retargetMin: 2.4, retargetMax: 3.2, drainBonus: 0 },
+  { t: 15, zoneSize: 0.35, maxSpeed: 0.172, accel: 0.483, retargetMin: 2.0, retargetMax: 2.8, drainBonus: 0.02 },
+  { t: 30, zoneSize: 0.33, maxSpeed: 0.241, accel: 0.69, retargetMin: 1.6, retargetMax: 2.4, drainBonus: 0.04 },
+  { t: 60, zoneSize: 0.3, maxSpeed: 0.31, accel: 0.897, retargetMin: 1.3, retargetMax: 2.0, drainBonus: 0.07 },
+  { t: 90, zoneSize: 0.28, maxSpeed: 0.368, accel: 1.058, retargetMin: 1.1, retargetMax: 1.7, drainBonus: 0.1 },
+  { t: 150, zoneSize: 0.26, maxSpeed: 0.437, accel: 1.242, retargetMin: 0.9, retargetMax: 1.5, drainBonus: 0.14 },
 ];
 
 /**

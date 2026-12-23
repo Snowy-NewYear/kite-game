@@ -742,7 +742,7 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
               </span>
               <span className="step1-time">{hud.timeLeft.toFixed(1)}초</span>
             </div>
-            {/* 타이밍 게이지 (STEP 2 게이지와 같은 디자인): 금색 막대가 초록 칸에 들어올 때 누르기 */}
+            {/* 타이밍 게이지 (STEP 2 게이지와 같은 디자인): 금색 막대가 초록 구간에 들어올 때 누르기 */}
             <div
               key={hud.judgeId}
               className={`pixel-gauge pixel-gauge--h timing-bar${hud.judge === 'hit' ? ' is-hit' : hud.judge === 'miss' ? ' is-miss' : ''}`}
@@ -758,7 +758,7 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
               </div>
             </div>
             <div className="step1-row step1-row--small">
-              <span>{hud.judge === 'miss' ? '아깝다! -1칸' : '초록 칸에서 터치!'}</span>
+              <span>{hud.judge === 'miss' ? '아깝다! -1칸' : '초록 구간에서 터치!'}</span>
             </div>
           </div>
         )}
@@ -824,7 +824,7 @@ export default function KiteGame({ onReturnToVillage, onGameEnd, onStatsChange, 
               <p className="fail-count">
                 {failHits}/{STEP1.TARGET_HITS}
               </p>
-              <p className="card-text">초록 칸에서 터치해 보세요!</p>
+              <p className="card-text">초록 구간에서 터치해 보세요!</p>
               <div className="card-actions">
                 <button type="button" className="v-btn v-btn--main" onClick={start}>
                   재도전

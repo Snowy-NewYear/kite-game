@@ -1336,7 +1336,7 @@
 /* 시작 화면 왼쪽 위 '마을로' 버튼 */
 .v-btn--home { font-size: 20px; line-height: 1; }
 
-/* STEP 1 큰 버튼: 초록 칸 안이면 '지금!', 밖이면 '기다려!' */
+/* STEP 1 큰 버튼: 초록 구간 안이면 '지금!', 밖이면 '기다려!' */
 .tap-label--step1 .tap-now { display: none; }
 .tap-btn.is-now .tap-label--step1 .tap-now { display: inline; }
 .tap-btn.is-now .tap-label--step1 .tap-wait { display: none; }
@@ -1361,7 +1361,7 @@
   background: #f3ead9;
 }
 .tut-cap { font-size: 11px; color: #fff8e6; }
-/* ① 막대가 초록 칸을 지날 때 '터치!'가 깜빡이고, 칸이 하나씩 찬다 (막대 왕복 4.8초) */
+/* ① 막대가 초록 구간을 지날 때 '터치!'가 깜빡이고, 칸이 하나씩 찬다 (막대 왕복 4.8초) */
 .tut-art--step1 { gap: 10px; }
 .tut-zone-h { left: 52%; width: 26%; }
 .tut-step1-row { display: flex; align-items: center; gap: 12px; }
