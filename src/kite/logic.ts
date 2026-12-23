@@ -166,15 +166,15 @@ export function computeOverlap(bar: Bar, zone: { center: number; size: number })
 
 /**
  * 겹침 정도에 따른 초당 균형 변화량.
- * 내 막대가 40%(COMBO.MIN_OVERLAP) 이상 겹쳐야 균형이 회복된다. 그보다 적게 걸치면 높이와 함께 균형도 줄어든다
+ * 내 막대가 40%(STEP2.SUCCESS_OVERLAP) 이상 겹쳐야 균형이 회복된다. 그보다 적게 걸치면 높이와 함께 균형도 줄어든다
  * (조금 걸칠수록 덜, 하나도 안 겹치면 가장 빨리).
  */
 export function balanceRate(overlap: number, drainBonus: number): number {
   const fullDrain = STEP2.BALANCE_DRAIN + drainBonus;
   if (overlap <= 0) return -fullDrain;
   const partialDrain = STEP2.BALANCE_PARTIAL_DRAIN + drainBonus * PARTIAL_DRAIN_BONUS_RATIO;
-  if (overlap < COMBO.MIN_OVERLAP) {
-    const t = overlap / COMBO.MIN_OVERLAP;
+  if (overlap < STEP2.SUCCESS_OVERLAP) {
+    const t = overlap / STEP2.SUCCESS_OVERLAP;
     return -(fullDrain + (partialDrain - fullDrain) * t);
   }
   return STEP2.BALANCE_GAIN * overlap - partialDrain * (1 - overlap);
@@ -283,8 +283,8 @@ export function heightMeters(altitude: number): number {
 
 /** 기본 고도 변화량: 구간에 맞추면 오르고, 놓치면 오를 때보다 느리게 떨어진다 (GOOD 보너스·유예 제외) */
 export function climbRateFor(overlap: number): number {
-  if (overlap >= COMBO.MIN_OVERLAP) return ALTITUDE.CLIMB_PER_SEC * overlap;
-  return -ALTITUDE.FALL_PER_SEC * (1 - overlap / COMBO.MIN_OVERLAP);
+  if (overlap >= STEP2.SUCCESS_OVERLAP) return ALTITUDE.CLIMB_PER_SEC * overlap;
+  return -ALTITUDE.FALL_PER_SEC * (1 - overlap / STEP2.SUCCESS_OVERLAP);
 }
 
 /**
@@ -293,7 +293,7 @@ export function climbRateFor(overlap: number): number {
  *   구간 밖: MISS_GRACE 동안은 멈춤(0), 그 뒤로 천천히 하강
  */
 export function climbTarget(sim: Sim, overlap: number, climbMult: number): number {
-  if (overlap >= COMBO.MIN_OVERLAP) {
+  if (overlap >= STEP2.SUCCESS_OVERLAP) {
     const good = sim.combo.streak >= COMBO.GOOD_AT ? ALTITUDE.GOOD_CLIMB_BONUS : 0;
     const spaceMult = sim.space.reached > 0 ? SPACE.CLIMB_MULT : 1;
     return (ALTITUDE.CLIMB_PER_SEC * overlap + good) * climbMult * spaceMult;
@@ -518,7 +518,7 @@ function stepFlight(sim: Sim, dt: number, input: FrameInput, rng: Rng, events: S
   updateZone(sim, dt, diff, rng, eff, zoneNoise);
   updateBar(sim.bar, dt, input, eff, noise);
   sim.overlap = computeOverlap(sim.bar, { center: zoneCenterNow(sim.zone), size: sim.zone.size });
-  sim.missTime = sim.overlap >= COMBO.MIN_OVERLAP ? 0 : sim.missTime + dt;
+  sim.missTime = sim.overlap >= STEP2.SUCCESS_OVERLAP ? 0 : sim.missTime + dt;
 
   let rate = balanceRate(sim.overlap, diff.drainBonus);
   if (rate < 0) rate *= eff.drainMult;

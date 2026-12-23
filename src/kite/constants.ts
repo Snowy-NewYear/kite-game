@@ -30,6 +30,8 @@ export const STEP1 = {
 } as const;
 
 export const STEP2 = {
+  /** 높이가 오르고 균형이 회복되는 겹침 비율 (내 막대의 40% 이상이 초록 구간 안). 미만이면 높이·균형 모두 내려간다 */
+  SUCCESS_OVERLAP: 0.4,
   /** 플레이어 조작 바 길이 */
   BAR_SIZE: 0.2,
   /** 누르고 있을 때 상승 가속도 */
@@ -213,8 +215,11 @@ export const STORM_KITE = {
 // 콤보는 균형을 회복시키지 않는다. 대신 PERFECT가 이어질수록 정해진 보너스 높이가 더해진다 (ALTITUDE.PERFECT_BONUS).
 
 export const COMBO = {
-  /** 이 겹침 비율 이상이면 '구간 안'으로 본다 */
-  MIN_OVERLAP: 0.4,
+  /**
+   * 연속 시간(GOOD·PERFECT·콤보)이 쌓이는 겹침 비율: 내 막대가 80% 이상 초록 구간 안에 있어야 한다.
+   * 높이·균형은 이보다 느슨한 STEP2.SUCCESS_OVERLAP(40%)로 판정한다.
+   */
+  MIN_OVERLAP: 0.8,
   GOOD_AT: 3,
   PERFECT_AT: 5,
   /** 연속 10초 = PERFECT COMBO ×1, 이후 5초마다 +1 */

@@ -11,7 +11,7 @@
 
 import { Camera, PARALLAX, SCREENS_PER_100M } from './camera';
 import { clearScene, KITE_ANCHOR_DY, MOON, MOON_APPEAR, moonAt, type ClearFrame } from './clearScene';
-import { CLEAR_SCENE, COMBO, SPACE, STEP1 } from './constants';
+import { CLEAR_SCENE, SPACE, STEP1, STEP2 } from './constants';
 import { eventIcon, type EventIconKey } from './eventIcons';
 import { drawMoonDisc, drawRabbitPaw, drawRabbitScene, MOON_ART, MOON_PAD, moonCanvasSize, moonImages, rabbitPoseAt } from './moonScene';
 import { composeKiteZone, drawKiteFlyers, loadKiteZone, TOP_PAD, ZONE_H, ZONE_STAIRS_X, ZONE_STAND_Y, ZONE_W, ZONE_WALL_Y, type KiteZoneArt } from './kiteZone';
@@ -1049,9 +1049,10 @@ export class Renderer {
 
   /** 시작할 때 연날리기 마당 가게 애들(소·강아지·양)이 돌아가며 응원한다. 마을과 함께 아래로 지나간다. */
   private drawCheers(sim: Sim, L: ReturnType<typeof sceneLayout>, frontOff: number) {
-    // 카운트다운 숫자와 겹치지 않게, 연을 띄우기 시작할 때부터 응원한다
+    // 카운트다운 숫자와 겹치지 않게, 연을 띄우기 시작할 때부터 응원한다.
+    // 연이 하늘로 올라간 뒤(STEP 2)에는 말풍선이 게임 화면을 가리지 않게 응원하지 않는다.
     this.cheer = null;
-    const cheering = sim.phase === 'step1' || sim.phase === 'launch' || sim.phase === 'drop' || sim.phase === 'fail' || sim.phase === 'step2';
+    const cheering = sim.phase === 'step1' || sim.phase === 'launch' || sim.phase === 'drop' || sim.phase === 'fail';
     if (!cheering) return;
     const { W } = this;
     const c = cheerAt(sim.clock);
@@ -1059,7 +1060,8 @@ export class Renderer {
     const shop = SHOP_CHEERS[c.shop];
     const sx = shop.x - L.zoneX;
     const tip = L.groundTop + 34 + frontOff;
-    if (tip < -4 || tip > this.H + 20) return;
+    // 말하는 가게가 화면 안에 다 보일 때만 (가게가 아래로 지나가면 말풍선만 떠 있지 않게)
+    if (tip < 40 || tip > L.groundTop + 60) return;
     // 톡 튀어나오는 느낌: 처음 0.1초 동안 위로 살짝
     const pop = (1 - clamp01((c.t * CHEER_TURN) / 0.12)) * 3;
     // 글자가 또렷하게 보이도록 말풍선은 캔버스가 아니라 화면 위 글자(HTML)로 그린다 → 자리만 알려 준다
@@ -1325,7 +1327,7 @@ export class Renderer {
     const zTop = toY(zc + z.size / 2) + zt.dy;
     const zBot = toY(zc - z.size / 2) + zt.dy;
     // 40% 이상 겹쳐야 '맞음' 색 (그 아래로는 높이·균형 모두 내려간다)
-    const hot = sim.overlap >= COMBO.MIN_OVERLAP;
+    const hot = sim.overlap >= STEP2.SUCCESS_OVERLAP;
     ctx.fillStyle = P.zoneEdge;
     ctx.fillRect(x + zt.dx, zTop - 1, w, zBot - zTop + 2);
     ctx.fillStyle = hot ? P.zoneHot : P.zone;

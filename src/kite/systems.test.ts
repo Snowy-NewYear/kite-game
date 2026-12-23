@@ -437,6 +437,24 @@ describe('통합', () => {
   });
 });
 
+describe('판정 기준: 높이·균형 40%, 연속(GOOD·PERFECT) 80%', () => {
+  it('60%만 걸치면 높이는 오르지만 연속 시간은 쌓이지 않는다', () => {
+    expect(climbRateFor(0.6)).toBeGreaterThan(0);
+    expect(climbRateFor(0.39)).toBeLessThan(0);
+    const c = createCombo();
+    for (let t = 0; t < 6; t += DT) updateCombo(c, 0.6, DT);
+    expect(c.streak).toBe(0);
+    expect(c.tier).toBe('none');
+  });
+  it('80% 이상 걸치면 5초 뒤 PERFECT', () => {
+    const c = createCombo();
+    const events: string[] = [];
+    for (let t = 0; t < 5.05; t += DT) events.push(...updateCombo(c, 0.8, DT).events);
+    expect(events).toContain('good');
+    expect(events).toContain('perfect');
+  });
+});
+
 describe('고요한 하늘 (700m~)', () => {
   it('고요한 하늘 알림이 뜬 뒤에는 불던 바람이 멎고, 새 바람 이벤트가 생기지 않는다', () => {
     const rng = seeded(11);

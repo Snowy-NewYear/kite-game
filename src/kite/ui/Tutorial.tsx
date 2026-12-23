@@ -19,23 +19,25 @@ const PAGES: Page[] = [
   {
     title: '① 연 띄우기',
     art: 'step1',
-    lead: '금색 막대가 초록 칸에 들어오면 터치!',
+    lead: '금색 막대가 초록 칸에 들어오면 화면 아래 얼레를 터치!',
     items: ['성공: 한 칸 상승', '실패: 한 칸 하락', `${STEP1.TARGET_HITS}칸을 채우면 연이 떠요!`],
   },
   {
     title: '② 높이 날리기',
     art: 'step2',
-    items: ['누르면 ↑', '떼면 ↓'],
+    lead: '화면 아래 얼레로 내 막대를 움직여요.',
+    items: ['얼레를 꾹 누르면 ↑', '얼레에서 손을 떼면 ↓'],
     foot: '금색 막대를 초록 구간 안에 유지하세요!',
   },
   {
     title: '③ 균형 유지',
     art: 'balance',
-    items: ['초록 구간을 벗어나면 균형이 줄어요.', '균형이 0이 되면 추락!', '초록 구간에 돌아오면 회복돼요.'],
+    items: ['40% 이상 겹치면 높이 ↑ · 균형 회복', '덜 걸치면 높이도 균형도 줄어요.', '균형이 0이 되면 추락!'],
   },
   {
     title: '④ 연속 성공',
     art: 'combo',
+    lead: '내 막대를 80% 이상 초록 구간 안에!',
     items: ['3초 유지 → GOOD', '5초 유지 → PERFECT!', `PERFECT 연속 성공 → 보너스 최대 +${B[B.length - 1]}m`],
   },
   {
@@ -93,7 +95,7 @@ function Art({ kind }: { kind: Page['art'] }) {
               <i key={i} className={`tut-pip tut-pip--${i}`} />
             ))}
           </span>
-          <span className="tut-tap">터치!</span>
+          <span className="tut-tap">얼레 터치!</span>
         </div>
       </div>
     );
@@ -103,7 +105,7 @@ function Art({ kind }: { kind: Page['art'] }) {
       <div className="tut-art tut-art--v" aria-hidden>
         <VGauge balance="full" zone="drift" />
         <div className="tut-btn">
-          <span className="tut-btn__up">누르면 ↑</span>
+          <span className="tut-btn__up">얼레 꾹 ↑</span>
           <span className="tut-btn__down">떼면 ↓</span>
         </div>
       </div>
