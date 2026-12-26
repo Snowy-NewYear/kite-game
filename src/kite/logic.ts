@@ -261,7 +261,12 @@ function pickGoal(center: number, half: number, rng: Rng): number {
 
 /** 지금 이어지고 있는 PERFECT 횟수: PERFECT(연속 5초) = 1, 이후 PERFECT COMBO마다 +1 */
 export function perfectChain(sim: Sim): number {
-  return sim.combo.combo + 1;
+  return chainOf(sim.combo.combo);
+}
+
+/** PERFECT COMBO 횟수 → 화면에 보여 주는 ×숫자 (첫 PERFECT까지 센다). 비행 중 문구와 결과창이 같이 쓴다 */
+export function chainOf(combo: number): number {
+  return combo + 1;
 }
 
 /** n번째 연속 PERFECT의 콤보 보너스 높이 (m): 10, 15, 20, 25, 30, 30 … */

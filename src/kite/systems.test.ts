@@ -6,6 +6,7 @@ import { cardFor, chipFor } from './gameEvents';
 import { ICON_KEYS } from './eventIcons';
 import {
   bonusFor,
+  chainOf,
   climbRateFor,
   climbTarget,
   withAltitude,
@@ -356,6 +357,8 @@ describe('콤보 보너스', () => {
     }
     expect(boosts).toEqual([10, 15, 20, 25, 30, 30]);
     expect(perfectChain(sim)).toBe(6);
+    // 결과창 '최대 콤보'도 비행 중 마지막 문구와 같은 숫자여야 한다
+    expect(chainOf(sim.combo.maxCombo)).toBe(6);
 
     // 구간을 벗어나면 연속이 끊긴다
     sim.bar.pos = 0;

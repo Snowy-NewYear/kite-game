@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { chainOf } from '../logic';
 import type { GameOutcome } from '../stats';
 import { formatMeters, formatSeconds } from '../storage';
 import type { RankInfo } from '../villageRank';
@@ -99,7 +100,7 @@ export default function ResultCard({ outcome, best, rank, onRetry, onHome, onVil
           </div>
           <div>
             <dt>최대 콤보</dt>
-            <dd>{maxCombo > 0 ? `×${maxCombo}` : '–'}</dd>
+            <dd>{maxCombo > 0 ? `×${chainOf(maxCombo)}` : '–'}</dd>
           </div>
         </dl>
 
