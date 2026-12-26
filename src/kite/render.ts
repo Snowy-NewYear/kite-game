@@ -13,6 +13,7 @@ import { Camera, PARALLAX, SCREENS_PER_100M } from './camera';
 import { clearScene, KITE_ANCHOR_DY, MOON, MOON_APPEAR, moonAt, type ClearFrame } from './clearScene';
 import { CLEAR_SCENE, SPACE, STEP1, STEP2 } from './constants';
 import { eventIcon, type EventIconKey } from './eventIcons';
+import { drawLook, myLook, type MyLook } from './look';
 import { drawMoonDisc, drawRabbitPaw, drawRabbitScene, MOON_ART, MOON_PAD, moonCanvasSize, moonImages, rabbitPoseAt } from './moonScene';
 import { composeKiteZone, drawKiteFlyers, loadKiteZone, TOP_PAD, ZONE_H, ZONE_STAIRS_X, ZONE_STAND_Y, ZONE_W, ZONE_WALL_Y, type KiteZoneArt } from './kiteZone';
 import { highSky, spaceRamp, zoneCenterNow } from './logic';
@@ -602,9 +603,54 @@ export class Renderer {
     }
     // 연을 띄우는 동안에는 제자리 달리기, 평소엔 서 있기
     const running = sim.phase === 'step1' || sim.phase === 'launch' || sim.phase === 'countdown';
-    const frame = running ? this.animal.walk[Math.floor(sim.clock * 8) % 4] : this.animal.idle;
-    if (ready(frame)) ctx.drawImage(frame, x, top);
+    this.drawMe(running ? 1 + (Math.floor(sim.clock * 8) % 4) : 0, x, top);
     if (ready(art.reel)) ctx.drawImage(art.reel, x + 22, top + 16);
+  }
+
+  /** 오른쪽을 보는 내 캐릭터. frame: 0 서기 · 1~4 걷기. 마을에서 입은 옷까지 그대로 (넘겨받은 그림이 없으면 기본 동물) */
+  private drawMe(frame: number, x: number, y: number) {
+    const mine = myLook(this.animalId);
+    if (mine) {
+      drawLook(this.ctx, mine, 2, frame, x, y);
+      return;
+    }
+    const im = frame ? this.animal.walk[frame - 1] : this.animal.idle;
+    if (ready(im)) this.ctx.drawImage(im, x, y);
+  }
+
+  /** 옷 입은 모습에서: 머리 위로 솟은 높이(모자 등)와, 눈이 안경·탈 등에 가려졌는지 (한 번만 잰다) */
+  private lookInfo = new WeakMap<MyLook, { rise: number; eyeHidden: boolean }>();
+  private measureLook(): { rise: number; eyeHidden: boolean } {
+    const mine = myLook(this.animalId);
+    const base = this.animal.idle;
+    if (!mine || !ready(base)) return { rise: 0, eyeHidden: false };
+    let r = this.lookInfo.get(mine);
+    if (!r) {
+      const px = (paint: (g: CanvasRenderingContext2D) => void) => {
+        const c = document.createElement('canvas');
+        c.width = 32;
+        c.height = 32 + mine.oy;
+        const g = c.getContext('2d')!;
+        paint(g);
+        return g.getImageData(0, 0, c.width, c.height).data;
+      };
+      const a = px((g) => drawLook(g, mine, 2, 0, 0, mine.oy));
+      const b = px((g) => g.drawImage(base, 0, mine.oy));
+      const top = (d: Uint8ClampedArray) => {
+        for (let i = 3; i < d.length; i += 4) if (d[i] > 200) return Math.floor(i / 4 / 32);
+        return 0;
+      };
+      const eye = CRY_EYES[this.animalId];
+      let diff = 0;
+      for (let ey = 0; ey < 3; ey++)
+        for (let ex = 0; ex < 2; ex++) {
+          const i = ((mine.oy + eye.y + ey) * 32 + eye.x + ex) * 4;
+          if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2]) diff++;
+        }
+      r = { rise: Math.max(0, top(b) - top(a)), eyeHidden: diff > 0 };
+      this.lookInfo.set(mine, r);
+    }
+    return r;
   }
 
   /** 'ㅠㅠ' 말풍선: 흰 풍선 안에 파란 ㅠ 두 개, 눈물 부분이 아래로 늘어났다 줄었다 */
@@ -644,16 +690,19 @@ export class Renderer {
     const sobbing = t % 1.1 < 0.7;
     const dy = sobbing && Math.floor(t * 9) % 2 === 1 ? -1 : 0;
     const y0 = top + dy;
-    const frame = this.animal.idle;
-    if (ready(frame)) ctx.drawImage(frame, x, y0);
+    const { rise, eyeHidden } = this.measureLook();
+    this.drawMe(0, x, y0);
     const ex = x + eye.x;
     const ey = y0 + eye.y;
     // 눈 감기: 동그란 눈을 지우고 눈꼬리가 처진 감은 눈
-    ctx.fillStyle = eye.skin;
-    ctx.fillRect(ex, ey, 2, 3);
-    ctx.fillStyle = '#3b2418';
-    ctx.fillRect(ex - 1, ey + 2, 1, 1);
-    ctx.fillRect(ex, ey + 1, 2, 1);
+    // (선글라스·안대·탈로 눈이 가려져 있으면 그 위에 덧그리지 않고 눈물만)
+    if (!eyeHidden) {
+      ctx.fillStyle = eye.skin;
+      ctx.fillRect(ex, ey, 2, 3);
+      ctx.fillStyle = '#3b2418';
+      ctx.fillRect(ex - 1, ey + 2, 1, 1);
+      ctx.fillRect(ex, ey + 1, 2, 1);
+    }
     // 볼을 타고 흐르는 눈물 줄기 (점점 길어진다)
     const len = Math.min(5, 1 + Math.floor(t * 4));
     const wob = Math.floor(t * 6) % 2;
@@ -680,7 +729,7 @@ export class Renderer {
       ctx.fillRect(px, py, 1, 1);
     }
     // 머리 위 'ㅠㅠ' 말풍선 (들썩임에 맞춰 살짝 흔들린다)
-    this.drawCryBubble(x + 14, y0 - 15 + (sobbing ? 0 : -1), t);
+    this.drawCryBubble(x + 14, y0 - 15 - rise + (sobbing ? 0 : -1), t);
     // 발밑 눈물 웅덩이
     const pw = Math.min(16, Math.floor(t * 5));
     if (pw >= 2) {
